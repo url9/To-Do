@@ -132,7 +132,94 @@ class _GoalCard extends StatelessWidget {
             '${hours.toStringAsFixed(1)} ${l10n.hoursShort} · $source',
             style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
           ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: () => _logTime(context, source),
+              icon: const Icon(Icons.timer_outlined, size: 16),
+              label: Text(l10n.logTime),
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                side: BorderSide(color: scheme.outline),
+                foregroundColor: scheme.onSurface,
+              ),
+            ),
+          ),
         ],
+      ),
+    );
+  }
+
+  /// Logs time against the plugin category that owns this goal.
+  Future<void> _logTime(BuildContext context, String category) async {
+    final state = context.read<AppState>();
+    final minutes = await showModalBottomSheet<int>(
+      context: context,
+      builder: (sheetContext) => _LogSheet(category: category),
+    );
+    if (minutes == null || minutes <= 0) return;
+    await state.logMinutes(category, minutes);
+  }
+}
+
+/// Sheet that asks how many minutes were spent on a plugin goal.
+class _LogSheet extends StatefulWidget {
+  const _LogSheet({required this.category});
+
+  final String category;
+
+  @override
+  State<_LogSheet> createState() => _LogSheetState();
+}
+
+class _LogSheetState extends State<_LogSheet> {
+  static const _options = <int>[15, 30, 45, 60, 90, 120];
+  int _selected = 30;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(l10n.logTime,
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            Text(widget.category,
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final option in _options)
+                  ChoiceChip(
+                    label: Text('$option ${l10n.minutesShort}'),
+                    selected: _selected == option,
+                    onSelected: (_) => setState(() => _selected = option),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: () => Navigator.of(context).pop(_selected),
+                style: FilledButton.styleFrom(
+                  backgroundColor: scheme.onSurface,
+                  foregroundColor: scheme.surface,
+                ),
+                child: Text(l10n.logTime),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

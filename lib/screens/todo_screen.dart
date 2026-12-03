@@ -112,7 +112,7 @@ class _TodoScreenState extends State<TodoScreen> {
                         onTap: () => _openEditor(context, existing: todo),
                         onDelete: () => state.deleteTodo(todo.id),
                         onLogTime: (minutes) => state.logMinutes(
-                          todo.category.key,
+                          state.categoryKeyOf(todo),
                           minutes,
                           todoId: todo.id,
                         ),

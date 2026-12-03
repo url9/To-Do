@@ -59,6 +59,14 @@ class Todo {
   final String? pluginId;
   final Map<String, dynamic> meta;
 
+  /// The plugin-owned category key, when this task was created by a plugin
+  /// quick action. The core app has a single neutral category, so the key is
+  /// carried in [meta] to keep progress tied to the plugin that owns it.
+  String? get pluginCategory {
+    final value = meta['pluginCategory'];
+    return value is String && value.isNotEmpty ? value : null;
+  }
+
   bool get isToday {
     final now = DateTime.now();
     final due = dueAt;

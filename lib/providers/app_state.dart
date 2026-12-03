@@ -179,6 +179,10 @@ class AppState extends ChangeNotifier {
       '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
   /// Minutes logged in the last seven days for a category.
+  ///
+  /// A plugin category matches both the plugin-owned key carried by a task and
+  /// the core category, so plugin goals advance when time is logged on tasks
+  /// the plugin created.
   int weeklyMinutes(String category) {
     final cutoff = DateTime.now().subtract(const Duration(days: 7));
     var total = 0;
@@ -189,12 +193,18 @@ class AppState extends ChangeNotifier {
       if (date != null && !date.isBefore(cutoff)) total += entry.value;
     }
     for (final todo in _todos) {
-      if (todo.category.key == category && !todo.createdAt.isBefore(cutoff)) {
-        total += todo.loggedMinutes;
-      }
+      if (!todo.createdAt.isBefore(cutoff)) continue;
+      final pluginCategory = todo.pluginCategory;
+      final matches = pluginCategory == category ||
+          (pluginCategory == null && todo.category.key == category);
+      if (matches) total += todo.loggedMinutes;
     }
     return total;
   }
+
+  /// The category key a task contributes to: the plugin-owned key when the
+  /// task came from a plugin, otherwise the core category.
+  String categoryKeyOf(Todo todo) => todo.pluginCategory ?? todo.category.key;
 
   int get streakDays {
     final activeDays = <String>{

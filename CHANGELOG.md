@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] - 2026-12-04
+
+### Fixed
+
+- Plugin goals now advance with logged time. A task created by a plugin quick
+  action keeps the plugin's category, so the plugin tab reports real progress
+  instead of always showing zero.
+- The plugin tab gained a log-time button that records minutes straight into
+  the owning plugin's category.
+
 ## [0.1.1] - 2026-12-03
 
 ### Fixed

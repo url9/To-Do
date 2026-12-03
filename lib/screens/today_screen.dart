@@ -13,8 +13,6 @@ import 'package:todo/widgets/todo_tile.dart';
 class TodayScreen extends StatelessWidget {
   const TodayScreen({super.key});
 
-  String _categoryKey(TodoCategory category) => category.key;
-
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -106,6 +104,7 @@ class TodayScreen extends StatelessWidget {
                         category: TodoCategoryX.fromKey(action.category),
                         estimatedMinutes: action.estimatedMinutes,
                         pluginId: action.id,
+                        meta: <String, dynamic>{'pluginCategory': action.category},
                       );
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -139,7 +138,7 @@ class TodayScreen extends StatelessWidget {
                   onTap: () => _openEditor(context, existing: todo),
                   onDelete: () => state.deleteTodo(todo.id),
                   onLogTime: (minutes) =>
-                      state.logMinutes(_categoryKey(todo.category), minutes, todoId: todo.id),
+                      state.logMinutes(state.categoryKeyOf(todo), minutes, todoId: todo.id),
                 ),
               ),
           ],
