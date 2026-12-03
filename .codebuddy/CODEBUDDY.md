@@ -1,0 +1,70 @@
+# To Do — Project Memory
+
+To Do is a monochrome, plugin-powered todo application built with the CPF
+Flutter fork (`gitcode.com/CPF-Flutter/flutter_flutter`). Android is the active
+target; the `ohos/` directory is a placeholder for HarmonyOS NEXT. This file is
+the root instruction loaded into every session. Scoped rules live in
+[`rules/`](./rules/) and are discovered recursively.
+
+## Non-negotiable invariants
+
+1. **Never modify the original `Initial commit` of the remote repository.** All
+   new work adds commits on top of it.
+2. **Every commit message follows Conventional Commits** (`feat:`, `fix:`,
+   `docs:`, `refactor:`, `test:`, `chore:`, `build:`, `ci:`, `perf:`, `style:`,
+   `revert:`). No exceptions.
+3. **Repository language is English.** Docs, comments, commit messages,
+   identifiers and TSDoc-style documentation are English. Chat replies may
+   follow the user's language. Localization ARB files are data, not prose.
+4. **Strict Dart.** No implicit `dynamic` in new code. Prefer sealed classes or
+   enums over stringly typed state. Analyzer warnings are treated as errors.
+5. **Comments explain WHY, not WHAT.** Never narrate the code line by line.
+6. **Single responsibility.** A function longer than 50 lines must be split.
+7. **Monochrome only.** UI colors must come from `AppTheme`; never introduce a
+   chromatic color. Both light and dark themes must stay black/white/grey.
+8. **i18n is mandatory.** Every user-facing string lives in `lib/l10n/*.arb`
+   for both `en` and `zh`. Never hard-code UI text in widgets.
+9. **Plugins are files, not published packages.** Custom functionality ships as
+   `plugins/<id>/package.json` + `index.js`. Do not run `npm publish`.
+10. **Semantic versioning.** Tags are `vX.Y.Z`, release titles equal the tag,
+    and the APK attachment is named `To-Do-vX.Y.Z.apk`.
+
+## Build environment invariants (CPF SDK)
+
+The CPF Flutter toolchain checks for a HarmonyOS SDK whenever `ohos/` exists.
+Never bypass it with `flutter build apk --no-pub`: that skips generation of
+`GeneratedPluginRegistrant.java` and the APK crashes on launch with
+`PlatformException(channel-error, ... SharedPreferencesApi.getAll ...)`.
+
+Required setup before any build:
+
+```bash
+flutter config --ohos-sdk <DevEco/HarmonyOS SDK path>
+# or: export HOS_SDK_HOME=<path>
+flutter pub get            # generates GeneratedPluginRegistrant.java
+flutter build apk --release # no --no-pub
+```
+
+In this repository the placeholder SDK path is `/opt/hos-sdk` (contains only
+`hmscore/` and `openharmony/`). Gradle uses Tencent Cloud mirrors; see
+`scripts/patch_flutter_gradle.sh`. The Flutter engine AAR must stay on the
+upstream repository controlled by `FLUTTER_STORAGE_BASE_URL`.
+
+## Required commands before declaring work done
+
+```bash
+flutter analyze
+flutter test
+flutter build apk --release
+```
+
+There is no CI. Releases are prepared manually with `scripts/release.sh`, which
+builds and names the APK `To-Do-vX.Y.Z.apk` for attachment to a GitHub release.
+
+## Rule index
+
+- `rules/engineering-standards.md` — commits, Dart strictness, function size.
+- `rules/theme-and-i18n.md` — monochrome theme and bilingual string rules.
+- `rules/plugin-protocol.md` — manifest schema and Node-compatible runtime.
+- `rules/build-environment.md` — CPF SDK, HOS_SDK_HOME, Gradle mirrors.
+- `rules/release-and-ci.md` — semantic versioning, tags and APK artifacts.

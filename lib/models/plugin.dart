@@ -1,0 +1,228 @@
+/// A short bilingual label used by plugin manifests.
+class LocalizedText {
+  const LocalizedText({required this.en, required this.zh});
+
+  final String en;
+  final String zh;
+
+  String get(String locale) => locale.toLowerCase().startsWith('zh') ? zh : en;
+
+  factory LocalizedText.fromJson(dynamic value) {
+    if (value is String) return LocalizedText(en: value, zh: value);
+    final map = value is Map ? value : const <String, dynamic>{};
+    return LocalizedText(
+      en: map['en'] as String? ?? map['default'] as String? ?? '',
+      zh: map['zh'] as String? ?? map['zh_CN'] as String? ?? map['en'] as String? ?? '',
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{'en': en, 'zh': zh};
+}
+
+/// A navigation tab contributed by a plugin.
+///
+/// Plugins may add their own tab to the app shell. The tab renders the goals
+/// contributed by the same plugin; the core app ships no feature tabs of its
+/// own beyond Today / Todos / Plugins / Settings.
+class PluginTab {
+  const PluginTab({
+    required this.id,
+    required this.title,
+    required this.icon,
+    required this.pluginId,
+  });
+
+  final String id;
+  final LocalizedText title;
+  final String icon;
+  final String pluginId;
+
+  factory PluginTab.fromJson(Map<String, dynamic> json, String pluginId) => PluginTab(
+        id: json['id'] as String? ?? '',
+        title: LocalizedText.fromJson(json['title']),
+        icon: json['icon'] as String? ?? 'extension',
+        pluginId: pluginId,
+      );
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'title': title.toJson(),
+        'icon': icon,
+      };
+}
+
+/// A goal contributed by a plugin, shown inside its tab.
+class PluginGoal {
+  const PluginGoal({
+    required this.id,
+    required this.category,
+    required this.weeklyMinutes,
+    required this.title,
+    required this.hint,
+  });
+
+  final String id;
+  final String category;
+  final int weeklyMinutes;
+  final LocalizedText title;
+  final LocalizedText hint;
+
+  factory PluginGoal.fromJson(Map<String, dynamic> json) => PluginGoal(
+        id: json['id'] as String? ?? '',
+        category: json['category'] as String? ?? 'general',
+        weeklyMinutes: (json['weeklyMinutes'] as num?)?.toInt() ?? 0,
+        title: LocalizedText.fromJson(json['title']),
+        hint: LocalizedText.fromJson(json['hint']),
+      );
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'category': category,
+        'weeklyMinutes': weeklyMinutes,
+        'title': title.toJson(),
+        'hint': hint.toJson(),
+      };
+}
+
+/// A quick action contributed by a plugin, exposed on the Today screen.
+class PluginAction {
+  const PluginAction({
+    required this.id,
+    required this.title,
+    required this.category,
+    required this.estimatedMinutes,
+    this.presetTitle = '',
+  });
+
+  final String id;
+  final LocalizedText title;
+  final String category;
+  final int estimatedMinutes;
+  final String presetTitle;
+
+  factory PluginAction.fromJson(Map<String, dynamic> json) => PluginAction(
+        id: json['id'] as String? ?? '',
+        title: LocalizedText.fromJson(json['title']),
+        category: json['category'] as String? ?? 'general',
+        estimatedMinutes: (json['estimatedMinutes'] as num?)?.toInt() ?? 0,
+        presetTitle: json['presetTitle'] as String? ?? '',
+      );
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'title': title.toJson(),
+        'category': category,
+        'estimatedMinutes': estimatedMinutes,
+        'presetTitle': presetTitle,
+      };
+}
+
+/// Parsed `todoPlugin` section of a standard npm package.json.
+class PluginManifest {
+  const PluginManifest({
+    required this.id,
+    required this.name,
+    required this.version,
+    required this.description,
+    required this.main,
+    this.author = '',
+    this.homepage = '',
+    this.goals = const <PluginGoal>[],
+    this.actions = const <PluginAction>[],
+    this.tabs = const <PluginTab>[],
+  });
+
+  final String id;
+  final LocalizedText name;
+  final String version;
+  final LocalizedText description;
+  final String main;
+  final String author;
+  final String homepage;
+  final List<PluginGoal> goals;
+  final List<PluginAction> actions;
+  final List<PluginTab> tabs;
+
+  factory PluginManifest.fromJson(Map<String, dynamic> json) {
+    final plugin = Map<String, dynamic>.from(json['todoPlugin'] as Map? ?? const <String, dynamic>{});
+    final contributions = Map<String, dynamic>.from(plugin['contributes'] as Map? ?? const <String, dynamic>{});
+    final id = plugin['id'] as String? ?? json['name'] as String? ?? 'unknown';
+    return PluginManifest(
+      id: id,
+      name: LocalizedText.fromJson(plugin['displayName'] ?? json['name'] ?? 'Unknown'),
+      version: json['version'] as String? ?? '0.0.0',
+      description: LocalizedText.fromJson(plugin['description'] ?? ''),
+      main: json['main'] as String? ?? 'index.js',
+      author: json['author'] is String
+          ? json['author'] as String
+          : (json['author']?['name'] as String? ?? ''),
+      homepage: json['homepage'] as String? ?? '',
+      goals: (contributions['goals'] as List? ?? const <dynamic>[])
+          .whereType<Map>()
+          .map((e) => PluginGoal.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      actions: (contributions['quickActions'] as List? ?? const <dynamic>[])
+          .whereType<Map>()
+          .map((e) => PluginAction.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      tabs: (contributions['tabs'] as List? ?? const <dynamic>[])
+          .whereType<Map>()
+          .map((e) => PluginTab.fromJson(Map<String, dynamic>.from(e), id))
+          .toList(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'name': id,
+        'version': version,
+        'main': main,
+        'description': description.toJson(),
+        'author': author,
+        'homepage': homepage,
+        'todoPlugin': <String, dynamic>{
+          'id': id,
+          'displayName': name.toJson(),
+          'contributes': <String, dynamic>{
+            'goals': goals.map((g) => g.toJson()).toList(),
+            'quickActions': actions.map((a) => a.toJson()).toList(),
+            'tabs': tabs.map((t) => t.toJson()).toList(),
+          },
+        },
+      };
+}
+
+/// Runtime state of an installed plugin.
+class PluginRecord {
+  const PluginRecord({
+    required this.manifest,
+    required this.source,
+    this.path = '',
+    this.enabled = true,
+    this.files = const <String, String>{},
+  });
+
+  final PluginManifest manifest;
+  final String source;
+  final String path;
+  final bool enabled;
+  final Map<String, String> files;
+
+  PluginRecord copyWith({bool? enabled}) =>
+      PluginRecord(manifest: manifest, source: source, path: path, enabled: enabled ?? this.enabled, files: files);
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'manifest': manifest.toJson(),
+        'source': source,
+        'path': path,
+        'enabled': enabled,
+        'files': files,
+      };
+
+  factory PluginRecord.fromJson(Map<String, dynamic> json) => PluginRecord(
+        manifest: PluginManifest.fromJson(Map<String, dynamic>.from(json['manifest'] as Map? ?? const {})),
+        source: json['source'] as String? ?? 'installed',
+        path: json['path'] as String? ?? '',
+        enabled: json['enabled'] as bool? ?? true,
+        files: Map<String, String>.from(json['files'] as Map? ?? const <String, String>{}),
+      );
+}

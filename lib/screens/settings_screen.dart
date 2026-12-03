@@ -1,0 +1,116 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:todo/l10n/app_localizations.dart';
+import 'package:todo/providers/app_state.dart';
+
+/// Appearance, language, data and about screen.
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final state = context.watch<AppState>();
+
+    return Scaffold(
+      appBar: AppBar(title: Text(l10n.navSettings)),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
+          children: [
+            _Section(title: l10n.appearance, children: [
+              SegmentedButton<ThemeMode>(
+                segments: [
+                  ButtonSegment(value: ThemeMode.system, icon: const Icon(Icons.brightness_auto), label: Text(l10n.themeSystem)),
+                  ButtonSegment(value: ThemeMode.light, icon: const Icon(Icons.light_mode), label: Text(l10n.themeLight)),
+                  ButtonSegment(value: ThemeMode.dark, icon: const Icon(Icons.dark_mode), label: Text(l10n.themeDark)),
+                ],
+                selected: <ThemeMode>{state.themeMode},
+                onSelectionChanged: (value) => state.setThemeMode(value.first),
+              ),
+            ]),
+            const SizedBox(height: 20),
+            _Section(title: l10n.language, children: [
+              SegmentedButton<String>(
+                segments: [
+                  ButtonSegment(value: 'zh', label: Text('简体中文')),
+                  ButtonSegment(value: 'en', label: const Text('English')),
+                ],
+                selected: <String>{state.locale.languageCode},
+                onSelectionChanged: (value) => state.setLocale(Locale(value.first)),
+              ),
+            ]),
+            const SizedBox(height: 20),
+            _Section(title: l10n.data, children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.upload_file),
+                title: Text(l10n.exportData),
+                onTap: () => state.exportData(),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.download),
+                title: Text(l10n.importData),
+                onTap: () async {
+                  final data = await state.importData();
+                  if (data != null) await state.replaceData(data);
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.delete_forever),
+                title: Text(l10n.clearData),
+                onTap: () async {
+                  final confirmed = await showDialog<bool>(
+                    context: context,
+                    builder: (context) => AlertDialog(
+                      title: Text(l10n.clearData),
+                      content: Text(l10n.clearConfirm),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(context, false), child: Text(l10n.cancel)),
+                        TextButton(onPressed: () => Navigator.pop(context, true), child: Text(l10n.delete)),
+                      ],
+                    ),
+                  );
+                  if (confirmed == true) await state.clearAll();
+                },
+              ),
+            ]),
+            const SizedBox(height: 20),
+            _Section(title: l10n.about, children: [
+              Text(l10n.aboutText, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant, height: 1.5)),
+              const SizedBox(height: 12),
+              Text('${l10n.version}: 0.1.0', style: const TextStyle(fontSize: 12)),
+              Text('${l10n.repository}: github.com/url9/To-Do', style: const TextStyle(fontSize: 12)),
+              const SizedBox(height: 10),
+              Text(l10n.ohosPlaceholderHint, style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Section extends StatelessWidget {
+  const _Section({required this.title, required this.children});
+
+  final String title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(title.toUpperCase(),
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 1.2, color: scheme.onSurfaceVariant)),
+        const SizedBox(height: 10),
+        ...children,
+      ],
+    );
+  }
+}

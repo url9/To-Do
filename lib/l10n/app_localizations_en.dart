@@ -1,0 +1,285 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for English (`en`).
+class AppLocalizationsEn extends AppLocalizations {
+  AppLocalizationsEn([String locale = 'en']) : super(locale);
+
+  @override
+  String get appTitle => 'To Do';
+
+  @override
+  String get navToday => 'Today';
+
+  @override
+  String get navTodos => 'Todos';
+
+  @override
+  String get navPlugins => 'Plugins';
+
+  @override
+  String get navSettings => 'Settings';
+
+  @override
+  String todayGreeting(String date) {
+    return 'Hello, today is $date';
+  }
+
+  @override
+  String get todaySubtitle => 'Small steps, every single day.';
+
+  @override
+  String get todayPlan => 'Today\'s plan';
+
+  @override
+  String get todayProgress => 'Today\'s focus';
+
+  @override
+  String get quickActions => 'Quick actions';
+
+  @override
+  String get noTodos => 'Nothing here yet';
+
+  @override
+  String get noTodosHint => 'Add a task to get started.';
+
+  @override
+  String get addTodo => 'New task';
+
+  @override
+  String get editTodo => 'Edit task';
+
+  @override
+  String get deleteTodo => 'Delete task';
+
+  @override
+  String get titleLabel => 'Title';
+
+  @override
+  String get notesLabel => 'Notes';
+
+  @override
+  String get categoryLabel => 'Category';
+
+  @override
+  String get priorityLabel => 'Priority';
+
+  @override
+  String get dueLabel => 'Due date';
+
+  @override
+  String get estimateLabel => 'Estimated minutes';
+
+  @override
+  String get save => 'Save';
+
+  @override
+  String get cancel => 'Cancel';
+
+  @override
+  String get delete => 'Delete';
+
+  @override
+  String get done => 'Done';
+
+  @override
+  String get all => 'All';
+
+  @override
+  String get categoryGeneral => 'General';
+
+  @override
+  String get priorityLow => 'Low';
+
+  @override
+  String get priorityNormal => 'Normal';
+
+  @override
+  String get priorityHigh => 'High';
+
+  @override
+  String get logTime => 'Log time';
+
+  @override
+  String get minutesShort => 'min';
+
+  @override
+  String get hoursShort => 'h';
+
+  @override
+  String get weeklyGoal => 'Weekly goal';
+
+  @override
+  String streakDays(int days) {
+    return '$days day streak';
+  }
+
+  @override
+  String get totalMinutes => 'Total logged';
+
+  @override
+  String get pluginsTitle => 'Plugins';
+
+  @override
+  String get installedTab => 'Installed';
+
+  @override
+  String get marketTab => 'Market';
+
+  @override
+  String get importPlugin => 'Import file';
+
+  @override
+  String get npmInstall => 'npm-style install';
+
+  @override
+  String get npmHint => 'Package name or npm tarball URL';
+
+  @override
+  String get install => 'Install';
+
+  @override
+  String get installing => 'Installing…';
+
+  @override
+  String get uninstall => 'Uninstall';
+
+  @override
+  String get enable => 'Enable';
+
+  @override
+  String get disable => 'Disable';
+
+  @override
+  String get pluginVersion => 'Version';
+
+  @override
+  String get pluginEnabled => 'Enabled';
+
+  @override
+  String get pluginDisabled => 'Disabled';
+
+  @override
+  String get noInstalledPlugins => 'No plugins installed';
+
+  @override
+  String get installSuccess => 'Plugin installed';
+
+  @override
+  String get installFailure => 'Could not install plugin';
+
+  @override
+  String get importHint => 'Import a .js, .zip or .tgz plugin file.';
+
+  @override
+  String get settingsTitle => 'Settings';
+
+  @override
+  String get appearance => 'Appearance';
+
+  @override
+  String get themeSystem => 'System';
+
+  @override
+  String get themeLight => 'Light';
+
+  @override
+  String get themeDark => 'Dark';
+
+  @override
+  String get language => 'Language';
+
+  @override
+  String get data => 'Data';
+
+  @override
+  String get exportData => 'Export data';
+
+  @override
+  String get importData => 'Import data';
+
+  @override
+  String get about => 'About';
+
+  @override
+  String get aboutText =>
+      'To Do is an open-source, monochrome todo app with a plugin market. Install plugins to add features and tabs.';
+
+  @override
+  String get clearData => 'Clear all data';
+
+  @override
+  String get clearConfirm => 'Delete all tasks and settings?';
+
+  @override
+  String get version => 'Version';
+
+  @override
+  String get repository => 'Repository';
+
+  @override
+  String get ok => 'OK';
+
+  @override
+  String get today => 'Today';
+
+  @override
+  String get tomorrow => 'Tomorrow';
+
+  @override
+  String get filter => 'Filter';
+
+  @override
+  String get search => 'Search tasks';
+
+  @override
+  String get completed => 'Completed';
+
+  @override
+  String get active => 'Active';
+
+  @override
+  String get pluginCategory => 'Plugin';
+
+  @override
+  String get contributionGoals => 'Goals added';
+
+  @override
+  String get contributionActions => 'Quick actions';
+
+  @override
+  String get ohosPlaceholder => 'HarmonyOS NEXT: reserved';
+
+  @override
+  String get ohosPlaceholderHint =>
+      'The Android build is the active target; HarmonyOS NEXT support is reserved.';
+
+  @override
+  String get sessionLogged => 'Time logged';
+
+  @override
+  String get selectCategory => 'Select category';
+
+  @override
+  String get noRecipe => 'No extra configuration';
+
+  @override
+  String get reset => 'Reset';
+
+  @override
+  String get pluginTabIntro => 'Goals and progress contributed by this plugin.';
+
+  @override
+  String get noGoals => 'No goals from this plugin';
+
+  @override
+  String get noGoalsHint =>
+      'Enable a plugin that contributes goals to see them here.';
+
+  @override
+  String get enabledOnly =>
+      'Actions appear when a plugin is installed and enabled.';
+}

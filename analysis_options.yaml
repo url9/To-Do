@@ -1,0 +1,20 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - "**/*.g.dart"
+    - "**/*.freezed.dart"
+    - "lib/l10n/app_localizations*.dart"
+  errors:
+    prefer_const_constructors: warning
+    avoid_print: error
+
+linter:
+  rules:
+    always_declare_return_types: true
+    avoid_empty_else: true
+    avoid_relative_lib_imports: true
+    directives_ordering: true
+    prefer_single_quotes: true
+    sort_child_properties_last: true
+    unawaited_futures: true
