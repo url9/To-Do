@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-03
+
+### Fixed
+
+- Align the Kotlin `MainActivity` package with the Gradle `namespace` and
+  `applicationId` (`com.url9.todos`). The mismatch made the release build
+  drop the launcher activity during R8 shrinking, so the app crashed on
+  startup with `ActivityNotFoundException`.
+- Declare the `INTERNET` permission in the main manifest so the plugin market
+  can install plugins from the npm registry in release builds.
+
 ## [0.1.0] - 2026-12-03
 
 ### Added

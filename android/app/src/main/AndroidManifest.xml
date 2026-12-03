@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Required for the plugin market to install plugins from the npm registry. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="To Do"
         android:name="${applicationName}"
