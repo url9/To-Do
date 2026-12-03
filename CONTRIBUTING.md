@@ -22,7 +22,7 @@ under `.codebuddy/rules/`. They are part of the project contract.
 - English in all committed prose; localization strings go into both ARB files.
 - Monochrome UI only; no chromatic colors.
 - New functionality that is not core to the todo app should be a plugin under
-  `plugins/`, not hard-coded into the app.
+  the [To-Do-plugins](https://github.com/url9/To-Do-plugins) repository, not hard-coded into the app.
 - Do not publish custom plugins to npm.
 
 ## Pull requests

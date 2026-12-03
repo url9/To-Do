@@ -23,7 +23,8 @@ or feature tabs. Install plugins to add tabs, goals and quick actions.
 
 ## Plugins
 
-Plugins are distributed separately from the app. See
+Plugins are distributed separately from the app, in
+[https://github.com/url9/To-Do-plugins](https://github.com/url9/To-Do-plugins). See
 [docs/PLUGIN_PROTOCOL.md](docs/PLUGIN_PROTOCOL.md) for the manifest contract and
 how a plugin declares a tab via `contributes.tabs`.
 

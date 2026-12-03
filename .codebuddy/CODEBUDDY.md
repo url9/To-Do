@@ -25,7 +25,8 @@ the root instruction loaded into every session. Scoped rules live in
 8. **i18n is mandatory.** Every user-facing string lives in `lib/l10n/*.arb`
    for both `en` and `zh`. Never hard-code UI text in widgets.
 9. **Plugins are files, not published packages.** Custom functionality ships as
-   `plugins/<id>/package.json` + `index.js`. Do not run `npm publish`.
+   `package.json` + `index.js` in the [To-Do-plugins](https://github.com/url9/To-Do-plugins) repository.
+   Do not run `npm publish`.
 10. **Semantic versioning.** Tags are `vX.Y.Z`, release titles equal the tag,
     and the APK attachment is named `To-Do-vX.Y.Z.apk`.
 

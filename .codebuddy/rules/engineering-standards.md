@@ -25,4 +25,4 @@ alwaysApply: true
 - Hard-coded UI strings outside `lib/l10n/*.arb`.
 - `Colors.*` outside `lib/theme/app_theme.dart`.
 - `flutter build apk --no-pub` (see `build-environment.md`).
-- Publishing custom plugins to npm; they stay as files under `plugins/`.
+- Publishing custom plugins to npm; they stay as files in the To-Do-plugins repository.

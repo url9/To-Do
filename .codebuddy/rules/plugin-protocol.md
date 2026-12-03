@@ -1,7 +1,7 @@
 ---
-description: Plugin manifest schema, Node-compatible runtime and install rules. Apply when editing plugins/ or plugin services.
+description: Plugin manifest schema, Node-compatible runtime and install rules. Apply when editing plugin services.
 alwaysApply: false
-paths: plugins/**,lib/services/plugin_*.dart,docs/PLUGIN_PROTOCOL.md
+paths: lib/services/plugin_*.dart,docs/PLUGIN_PROTOCOL.md
 ---
 
 # Plugin protocol rules

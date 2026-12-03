@@ -1,7 +1,8 @@
 # Plugin protocol
 
 A plugin is a plain directory with a standard `package.json`. The core app
-ships with no plugins; every plugin is installed by the user. Plugin files are
+ships with no plugins; every plugin is installed by the user. Ready-made
+plugins live in [To-Do-plugins](https://github.com/url9/To-Do-plugins). Plugin files are
 stored in the app's local preferences, so the runtime never touches the
 filesystem path provider.
 

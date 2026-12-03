@@ -20,7 +20,9 @@
 
 ## 插件
 
-插件与应用分开分发。清单契约以及插件如何通过 `contributes.tabs` 声明页签，见 [docs/PLUGIN_PROTOCOL.md](docs/PLUGIN_PROTOCOL.md)。
+插件与应用分开分发，插件仓库为
+[https://github.com/url9/To-Do-plugins](https://github.com/url9/To-Do-plugins)。清单契约以及插件如何通过 `contributes.tabs` 声明页签，见
+[docs/PLUGIN_PROTOCOL.md](docs/PLUGIN_PROTOCOL.md)。
 
 ## 构建
 
