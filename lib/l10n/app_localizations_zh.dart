@@ -289,13 +289,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get smartPlanned => '计划内';
 
   @override
-  String get smartAll => '全部任务';
-
-  @override
-  String get smartCompleted => '已完成';
+  String get smartTasks => '任务';
 
   @override
   String get smartLists => '智能列表';
+
+  @override
+  String get myDayEmptyHint => '在此添加的任务同时也属于「任务」，明天会从我的一天清空。';
+
+  @override
+  String get importantEmptyHint => '为任务加星标，即可在此处查看。';
+
+  @override
+  String get plannedEmptyHint => '带有截止日期或提醒的任务会在此处显示。';
+
+  @override
+  String get tasksEmptyHint => '未包含在你所创建的任何列表中的任务会在此处显示。';
 
   @override
   String get myLists => '我的清单';
@@ -322,7 +331,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get deleteList => '删除清单';
 
   @override
-  String get deleteListConfirm => '删除该清单？其中的任务将移至收件箱。';
+  String get deleteListConfirm => '删除该清单？其中的任务将移至「任务」。';
 
   @override
   String get inbox => '收件箱';

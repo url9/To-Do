@@ -650,23 +650,41 @@ abstract class AppLocalizations {
   /// **'Planned'**
   String get smartPlanned;
 
-  /// No description provided for @smartAll.
+  /// No description provided for @smartTasks.
   ///
   /// In en, this message translates to:
-  /// **'All Tasks'**
-  String get smartAll;
-
-  /// No description provided for @smartCompleted.
-  ///
-  /// In en, this message translates to:
-  /// **'Completed'**
-  String get smartCompleted;
+  /// **'Tasks'**
+  String get smartTasks;
 
   /// No description provided for @smartLists.
   ///
   /// In en, this message translates to:
   /// **'Smart Lists'**
   String get smartLists;
+
+  /// No description provided for @myDayEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tasks added here also live in Tasks, so they leave My Day tomorrow.'**
+  String get myDayEmptyHint;
+
+  /// No description provided for @importantEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Star a task to see it here.'**
+  String get importantEmptyHint;
+
+  /// No description provided for @plannedEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tasks with a due date or reminder appear here.'**
+  String get plannedEmptyHint;
+
+  /// No description provided for @tasksEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tasks that aren\'t in any of your lists appear here.'**
+  String get tasksEmptyHint;
 
   /// No description provided for @myLists.
   ///
@@ -719,7 +737,7 @@ abstract class AppLocalizations {
   /// No description provided for @deleteListConfirm.
   ///
   /// In en, this message translates to:
-  /// **'Delete this list? Tasks will be moved to Inbox.'**
+  /// **'Delete this list? Its tasks will be moved to Tasks.'**
   String get deleteListConfirm;
 
   /// No description provided for @inbox.

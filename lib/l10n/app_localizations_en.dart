@@ -293,13 +293,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get smartPlanned => 'Planned';
 
   @override
-  String get smartAll => 'All Tasks';
-
-  @override
-  String get smartCompleted => 'Completed';
+  String get smartTasks => 'Tasks';
 
   @override
   String get smartLists => 'Smart Lists';
+
+  @override
+  String get myDayEmptyHint =>
+      'Tasks added here also live in Tasks, so they leave My Day tomorrow.';
+
+  @override
+  String get importantEmptyHint => 'Star a task to see it here.';
+
+  @override
+  String get plannedEmptyHint =>
+      'Tasks with a due date or reminder appear here.';
+
+  @override
+  String get tasksEmptyHint =>
+      'Tasks that aren\'t in any of your lists appear here.';
 
   @override
   String get myLists => 'My Lists';
@@ -327,7 +339,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get deleteListConfirm =>
-      'Delete this list? Tasks will be moved to Inbox.';
+      'Delete this list? Its tasks will be moved to Tasks.';
 
   @override
   String get inbox => 'Inbox';

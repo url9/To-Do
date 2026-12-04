@@ -8,10 +8,20 @@ import 'package:uuid/uuid.dart';
 /// Bottom sheet for creating or editing a task with full Microsoft-To-Do-style
 /// fields: importance, My Day, due date+time, reminder, recurrence and steps.
 class TodoEditorSheet extends StatefulWidget {
-  const TodoEditorSheet({super.key, this.existing, this.defaultListId});
+  const TodoEditorSheet({
+    super.key,
+    this.existing,
+    this.defaultListId,
+    this.presetMyDay = false,
+    this.presetImportant = false,
+    this.presetDueAt,
+  });
 
   final Todo? existing;
   final String? defaultListId;
+  final bool presetMyDay;
+  final bool presetImportant;
+  final DateTime? presetDueAt;
 
   @override
   State<TodoEditorSheet> createState() => _TodoEditorSheetState();
@@ -42,10 +52,10 @@ class _TodoEditorSheetState extends State<TodoEditorSheet> {
     _estimate = TextEditingController(text: todo?.estimatedMinutes.toString() ?? '');
     _step = TextEditingController();
     _priority = todo?.priority ?? TodoPriority.normal;
-    _isImportant = todo?.isImportant ?? false;
-    _myDay = todo?.myDay ?? false;
-    _listId = todo?.listId ?? widget.defaultListId ?? AppState.inboxListId;
-    _dueAt = todo?.dueAt;
+    _isImportant = todo?.isImportant ?? widget.presetImportant;
+    _myDay = todo?.myDay ?? widget.presetMyDay;
+    _listId = todo?.listId ?? widget.defaultListId ?? AppState.unassignedListId;
+    _dueAt = todo?.dueAt ?? widget.presetDueAt;
     _reminderAt = todo?.reminderAt;
     _repeat = todo?.repeat ?? const RepeatRule();
     _steps = todo == null ? <TodoStep>[] : [...todo.steps];
@@ -109,7 +119,7 @@ class _TodoEditorSheetState extends State<TodoEditorSheet> {
                   onPressed: () => setState(() => _isImportant = !_isImportant),
                 ),
                 IconButton(
-                  icon: Icon(_myDay ? Icons.today : Icons.today_outlined,
+                  icon: Icon(_myDay ? Icons.wb_sunny : Icons.wb_sunny_outlined,
                       color: _myDay ? scheme.primary : scheme.onSurfaceVariant),
                   tooltip: _myDay ? l10n.removeFromMyDay : l10n.addToMyDay,
                   onPressed: () => setState(() => _myDay = !_myDay),
@@ -163,7 +173,7 @@ class _TodoEditorSheetState extends State<TodoEditorSheet> {
             ),
             _infoTile(
               icon: Icons.folder_outlined,
-              label: '${l10n.listLabel}: ${state.listName(_listId)}',
+              label: '${l10n.listLabel}: ${_listId.isEmpty ? l10n.smartTasks : state.listName(_listId)}',
               onTap: () => _pickList(context, state, l10n),
             ),
             const Divider(),
@@ -362,15 +372,22 @@ class _TodoEditorSheetState extends State<TodoEditorSheet> {
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          children: state.sortedLists
-              .map((list) => ListTile(
-                    title: Text(list.name),
-                    leading: _listId == list.id
-                        ? const Icon(Icons.check)
-                        : const SizedBox(width: 24),
-                    onTap: () => Navigator.pop(context, list.id),
-                  ))
-              .toList(),
+          children: [
+            ListTile(
+              title: Text(l10n.smartTasks),
+              leading: _listId.isEmpty
+                  ? const Icon(Icons.check)
+                  : const SizedBox(width: 24),
+              onTap: () => Navigator.pop(context, AppState.unassignedListId),
+            ),
+            ...state.sortedLists.map((list) => ListTile(
+                  title: Text(list.name),
+                  leading: _listId == list.id
+                      ? const Icon(Icons.check)
+                      : const SizedBox(width: 24),
+                  onTap: () => Navigator.pop(context, list.id),
+                )),
+          ],
         ),
       ),
     );

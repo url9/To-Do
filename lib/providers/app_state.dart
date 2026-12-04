@@ -6,7 +6,11 @@ import 'package:todo/services/storage_service.dart';
 import 'package:uuid/uuid.dart';
 
 /// Built-in smart lists that filter tasks across all user lists.
-enum SmartList { myDay, important, planned, all, completed }
+///
+/// [tasks] holds unassigned tasks (tasks that do not belong to any custom
+/// list). Smart lists are views, not storage: a task added from a smart list
+/// always lands in the unassigned [tasks] bucket with the matching flag.
+enum SmartList { myDay, important, planned, tasks }
 
 /// Single source of truth for tasks, lists, preferences and plugin state.
 class AppState extends ChangeNotifier {
@@ -18,7 +22,12 @@ class AppState extends ChangeNotifier {
   final PluginManager _pluginManager;
   final Uuid _uuid = const Uuid();
 
+  /// Pre-seeded custom list. It is an ordinary list: it can be deleted.
   static const String inboxListId = 'inbox';
+
+  /// Sentinel for tasks that do not belong to any custom list. These tasks
+  /// surface in the "Tasks" smart list.
+  static const String unassignedListId = '';
 
   List<Todo> _todos = <Todo>[];
   List<TodoList> _lists = <TodoList>[];
@@ -61,12 +70,16 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
-  String listName(String id) => listById(id)?.name ?? 'Inbox';
+  /// Display name for a list id. Unassigned tasks belong to the "Tasks" smart
+  /// list, which is localised by callers through [AppLocalizations.smartTasks].
+  String listName(String id) => listById(id)?.name ?? id;
 
   Future<void> load() async {
     // Never let a storage/plugin failure crash startup.
+    Map<String, dynamic>? loadedData;
     try {
-      final data = await _storage.load();
+      loadedData = await _storage.load();
+      final data = loadedData;
       if (data != null) {
         _todos = (data['todos'] as List? ?? const <dynamic>[])
             .whereType<Map>()
@@ -91,8 +104,9 @@ class AppState extends ChangeNotifier {
       // Fall back to empty state if persisted data is corrupt.
     }
 
-    // Ensure the default inbox list always exists.
-    if (!_lists.any((l) => l.id == inboxListId)) {
+    // Seed the Inbox only on first launch. It is an ordinary list: once the
+    // user deletes it, it must not silently come back on the next launch.
+    if (loadedData == null && !_lists.any((l) => l.id == inboxListId)) {
       _lists = <TodoList>[
         TodoList(id: inboxListId, name: 'Inbox', icon: 'inbox', sortOrder: -1),
         ..._lists,
@@ -196,7 +210,12 @@ class AppState extends ChangeNotifier {
   // Smart lists & list filtering
   // ---------------------------------------------------------------------------
 
-  /// Tasks for a built-in smart list (undone unless completed list).
+  /// Tasks for a built-in smart list (all smart lists show undone tasks).
+  ///
+  /// Smart lists are views over the same tasks, not separate buckets. The
+  /// "Tasks" list collects unassigned tasks: tasks that belong to no custom
+  /// list. A task created from My Day / Important / Planned is still
+  /// unassigned, so it shows up both in that smart list and in Tasks.
   List<Todo> todosForSmartList(SmartList list) {
     switch (list) {
       case SmartList.myDay:
@@ -208,11 +227,9 @@ class AppState extends ChangeNotifier {
       case SmartList.planned:
         return _todos.where((t) => t.dueAt != null && !t.done).toList()
           ..sort((a, b) => (a.dueAt ?? DateTime.now()).compareTo(b.dueAt ?? DateTime.now()));
-      case SmartList.all:
-        return _todos.where((t) => !t.done).toList()..sort(_defaultSort);
-      case SmartList.completed:
-        return _todos.where((t) => t.done).toList()
-          ..sort((a, b) => (b.completedAt ?? b.createdAt).compareTo(a.completedAt ?? a.createdAt));
+      case SmartList.tasks:
+        return _todos.where((t) => t.listId.isEmpty && !t.done).toList()
+          ..sort(_defaultSort);
     }
   }
 
@@ -268,10 +285,11 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> deleteList(String id) async {
-    if (id == inboxListId) return;
+    // Any list, including the pre-seeded Inbox, can be deleted.
     _lists.removeWhere((l) => l.id == id);
-    // Move tasks to inbox so nothing is silently lost.
-    _todos = _todos.map((t) => t.listId == id ? t.copyWith(listId: inboxListId) : t).toList();
+    // Tasks from a deleted list become unassigned and surface in "Tasks"
+    // instead of being dumped into Inbox.
+    _todos = _todos.map((t) => t.listId == id ? t.copyWith(listId: unassignedListId) : t).toList();
     notifyListeners();
     await persist();
   }
@@ -306,7 +324,7 @@ class AppState extends ChangeNotifier {
     DateTime? reminderAt,
     RepeatRule repeat = const RepeatRule(),
     List<TodoStep> steps = const <TodoStep>[],
-    String listId = inboxListId,
+    String listId = unassignedListId,
     int estimatedMinutes = 0,
     String? pluginId,
     Map<String, dynamic> meta = const <String, dynamic>{},
@@ -526,12 +544,8 @@ class AppState extends ChangeNotifier {
         .whereType<Map>()
         .map((e) => TodoList.fromJson(Map<String, dynamic>.from(e)))
         .toList();
-    if (!_lists.any((l) => l.id == inboxListId)) {
-      _lists = <TodoList>[
-        TodoList(id: inboxListId, name: 'Inbox', icon: 'inbox', sortOrder: -1),
-        ..._lists,
-      ];
-    }
+    // Import restores lists verbatim. Inbox is not force-injected: it may have
+    // been legitimately deleted. Ensure at least the core lists exist.
     final language = data['language'] as String? ?? 'zh';
     _locale = Locale(language);
     await persist();

@@ -83,7 +83,7 @@ class TodoTile extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               if (todo.myDay)
-                Icon(Icons.today, size: 13, color: scheme.primary),
+                Icon(Icons.wb_sunny_outlined, size: 13, color: scheme.primary),
               if (todo.dueAt != null)
                 Row(
                   mainAxisSize: MainAxisSize.min,
@@ -145,7 +145,7 @@ class TodoTile extends StatelessWidget {
             children: [
               if (onToggleMyDay != null && !todo.myDay)
                 IconButton(
-                  icon: Icon(Icons.today_outlined, size: 18, color: scheme.onSurfaceVariant),
+                  icon: Icon(Icons.wb_sunny_outlined, size: 18, color: scheme.onSurfaceVariant),
                   tooltip: l10n.addToMyDay,
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,

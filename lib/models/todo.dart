@@ -233,7 +233,7 @@ class Todo {
     this.reminderAt,
     this.repeat = const RepeatRule(),
     this.steps = const <TodoStep>[],
-    this.listId = 'inbox',
+    this.listId = '',
     this.completedAt,
     this.estimatedMinutes = 0,
     this.loggedMinutes = 0,
@@ -378,7 +378,7 @@ class Todo {
             .whereType<Map>()
             .map((e) => TodoStep.fromJson(Map<String, dynamic>.from(e)))
             .toList(),
-        listId: json['listId'] as String? ?? 'inbox',
+        listId: json['listId'] as String? ?? '',
         completedAt: json['completedAt'] == null ? null : DateTime.tryParse(json['completedAt'] as String),
         estimatedMinutes: (json['estimatedMinutes'] as num?)?.toInt() ?? 0,
         loggedMinutes: (json['loggedMinutes'] as num?)?.toInt() ?? 0,

@@ -19,7 +19,7 @@ class TodoScreen extends StatefulWidget {
 }
 
 class _TodoScreenState extends State<TodoScreen> {
-  SmartList? _smart = SmartList.all;
+  SmartList? _smart = SmartList.tasks;
   String? _listId;
   bool _showDone = true;
   String _query = '';
@@ -84,7 +84,7 @@ class _TodoScreenState extends State<TodoScreen> {
       ),
       drawer: _buildDrawer(state, l10n),
       floatingActionButton: FloatingActionButton(
-        onPressed: () => _openEditor(context, listId: _listId ?? AppState.inboxListId),
+        onPressed: () => _addFromCurrentView(),
         child: const Icon(Icons.add),
       ),
       body: Column(
@@ -121,23 +121,24 @@ class _TodoScreenState extends State<TodoScreen> {
       final tasks = state.todosForList(_listId!);
       return _showDone ? tasks : tasks.where((t) => !t.done).toList();
     }
-    return state.todosForSmartList(_smart ?? SmartList.all);
+    return state.todosForSmartList(_smart ?? SmartList.tasks);
   }
 
   String _smartTitle(SmartList list, AppLocalizations l10n) => switch (list) {
         SmartList.myDay => l10n.smartMyDay,
         SmartList.important => l10n.smartImportant,
         SmartList.planned => l10n.smartPlanned,
-        SmartList.all => l10n.smartAll,
-        SmartList.completed => l10n.smartCompleted,
+        SmartList.tasks => l10n.smartTasks,
       };
 
+  /// Icons follow the Microsoft To Do set: sun for My Day, star for Important,
+  /// calendar for Planned and the check-circle for Tasks. All are Material
+  /// icons (never emoji) so they stay monochrome and theme-aware.
   IconData _smartIcon(SmartList list) => switch (list) {
-        SmartList.myDay => Icons.today_outlined,
+        SmartList.myDay => Icons.wb_sunny_outlined,
         SmartList.important => Icons.star_border,
-        SmartList.planned => Icons.calendar_today_outlined,
-        SmartList.all => Icons.list_alt,
-        SmartList.completed => Icons.check_circle_outline,
+        SmartList.planned => Icons.calendar_month_outlined,
+        SmartList.tasks => Icons.check_circle_outline,
       };
 
   IconData _listIcon(String icon) => switch (icon) {
@@ -229,9 +230,7 @@ class _TodoScreenState extends State<TodoScreen> {
                         setState(() => _listId = list.id);
                         Navigator.pop(context);
                       },
-                      onLongPress: list.id == AppState.inboxListId
-                          ? null
-                          : () => _showListOptions(context, list),
+                      onLongPress: () => _showListOptions(context, list),
                     ),
                   ListTile(
                     leading: const Icon(Icons.add),
@@ -288,16 +287,30 @@ class _TodoScreenState extends State<TodoScreen> {
   // ---------------------------------------------------------------------------
 
   Widget _emptyState(AppLocalizations l10n, ColorScheme scheme) {
+    final icon = _listId != null ? Icons.list_alt : _smartIcon(_smart ?? SmartList.tasks);
+    final hint = _listId != null
+        ? l10n.allDoneHint
+        : switch (_smart ?? SmartList.tasks) {
+            SmartList.myDay => l10n.myDayEmptyHint,
+            SmartList.important => l10n.importantEmptyHint,
+            SmartList.planned => l10n.plannedEmptyHint,
+            SmartList.tasks => l10n.tasksEmptyHint,
+          };
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.inbox_outlined, size: 48, color: scheme.onSurfaceVariant),
-          const SizedBox(height: 12),
-          Text(l10n.allDone, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
-          const SizedBox(height: 4),
-          Text(l10n.allDoneHint, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
-        ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 40),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 52, color: scheme.onSurfaceVariant),
+            const SizedBox(height: 12),
+            Text(l10n.allDone, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+            const SizedBox(height: 6),
+            Text(hint,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+          ],
+        ),
       ),
     );
   }
@@ -315,7 +328,7 @@ class _TodoScreenState extends State<TodoScreen> {
     for (final todo in todos) {
       late String key;
       if (_groupBy == _GroupBy.list) {
-        key = state.listName(todo.listId);
+        key = todo.listId.isEmpty ? l10n.smartTasks : state.listName(todo.listId);
       } else {
         key = switch (todo.priority) {
           TodoPriority.high => l10n.priorityHigh,
@@ -526,13 +539,51 @@ class _TodoScreenState extends State<TodoScreen> {
     }
   }
 
-  Future<void> _openEditor(BuildContext context, {Todo? existing, required String listId}) async {
+  /// Adding from a smart list creates an unassigned task that also carries the
+  /// smart list's flag, so it is visible in both places:
+  ///   - My Day      -> myDay = true,  shown in My Day and Tasks
+  ///   - Important   -> isImportant = true, shown in Important and Tasks
+  ///   - Planned     -> dueAt = today, shown in Planned and Tasks
+  ///   - Tasks       -> plain unassigned task
+  /// Adding from a custom list simply targets that list.
+  void _addFromCurrentView() {
+    if (_listId != null) {
+      _openEditor(context, listId: _listId!);
+      return;
+    }
+    final smart = _smart ?? SmartList.tasks;
+    final now = DateTime.now();
+    _openEditor(
+      context,
+      listId: AppState.unassignedListId,
+      presetMyDay: smart == SmartList.myDay,
+      presetImportant: smart == SmartList.important,
+      presetDueAt: smart == SmartList.planned
+          ? DateTime(now.year, now.month, now.day, 9)
+          : null,
+    );
+  }
+
+  Future<void> _openEditor(
+    BuildContext context, {
+    Todo? existing,
+    required String listId,
+    bool presetMyDay = false,
+    bool presetImportant = false,
+    DateTime? presetDueAt,
+  }) async {
     final state = context.read<AppState>();
     final result = await showModalBottomSheet<Todo>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => TodoEditorSheet(existing: existing, defaultListId: listId),
+      builder: (_) => TodoEditorSheet(
+        existing: existing,
+        defaultListId: listId,
+        presetMyDay: presetMyDay,
+        presetImportant: presetImportant,
+        presetDueAt: presetDueAt,
+      ),
     );
     if (result == null) return;
     if (existing == null) {

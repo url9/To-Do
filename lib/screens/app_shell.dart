@@ -69,7 +69,14 @@ class _AppShellState extends State<AppShell> {
     final selected = _index.clamp(0, pages.length - 1);
 
     return Scaffold(
-      body: IndexedStack(index: selected, children: pages),
+      // Pages own their own AppBar; keep the body free of a second top inset
+      // and let the bottom SafeArea cover the system gesture bar.
+      body: SafeArea(
+        top: false,
+        left: false,
+        right: false,
+        child: IndexedStack(index: selected, children: pages),
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: selected,
         onDestinationSelected: (index) => setState(() => _index = index),

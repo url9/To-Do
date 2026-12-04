@@ -5,6 +5,29 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-04
+
+### Changed
+
+- Smart lists now follow the Microsoft To Do model: My Day, Important, Planned
+  and Tasks. "All Tasks" is renamed to "Tasks" and now collects only
+  unassigned tasks (tasks in no custom list); the separate "Completed" smart
+  list is removed.
+- My Day uses a sun icon, Planned a calendar and Tasks the check-circle icon
+  (Material icons, never emoji).
+- Deleting any list — including the pre-seeded Inbox — now moves its tasks into
+  the unassigned "Tasks" list instead of into Inbox. Inbox is seeded only on
+  first launch and can be deleted for good.
+- Tasks can be added from any smart list. A task added from My Day / Important
+  / Planned is unassigned but also carries the matching flag, so it shows up
+  in both that smart list and in Tasks (e.g. My Day clears tomorrow while the
+  task remains in Tasks).
+
+### Added
+
+- Contextual empty-state hints for each smart list.
+- Status-bar and gesture-bar icon colours follow the active theme.
+
 ## [0.2.0] - 2026-12-04
 
 ### Added

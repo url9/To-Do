@@ -81,11 +81,11 @@ void main() {
   });
 
   group('AppState lists and smart lists', () {
-    test('inbox list always exists', () {
+    test('inbox is seeded on first launch', () {
       expect(state.listById(AppState.inboxListId), isNotNull);
     });
 
-    test('add, rename and delete a list moves tasks back to inbox', () async {
+    test('add, rename and delete a list moves its tasks to unassigned (Tasks)', () async {
       final list = await state.addList('Work');
       await state.addTodo(title: 'Task in work', listId: list.id);
       expect(state.countForList(list.id), 1);
@@ -95,26 +95,40 @@ void main() {
 
       await state.deleteList(list.id);
       expect(state.listById(list.id), isNull);
-      expect(state.todos.single.listId, AppState.inboxListId);
+      // Deleted lists drop their tasks into the Tasks smart list, not Inbox.
+      expect(state.todos.single.listId, AppState.unassignedListId);
+      expect(state.todosForSmartList(SmartList.tasks).length, 1);
     });
 
-    test('smart lists filter correctly', () async {
+    test('inbox can be deleted and its tasks fall into Tasks', () async {
+      await state.addTodo(title: 'Inbox task', listId: AppState.inboxListId);
+      expect(state.listById(AppState.inboxListId), isNotNull);
+
+      await state.deleteList(AppState.inboxListId);
+      expect(state.listById(AppState.inboxListId), isNull);
+      expect(state.todos.single.listId, AppState.unassignedListId);
+      expect(state.todosForSmartList(SmartList.tasks).length, 1);
+    });
+
+    test('smart lists are views; unassigned tasks appear in Tasks', () async {
       await state.addTodo(title: 'My day task', myDay: true);
       await state.addTodo(title: 'Important task', isImportant: true);
       await state.addTodo(title: 'Planned task', dueAt: DateTime(2030));
       await state.addTodo(title: 'Plain task');
 
+      // All four are unassigned, so every smart list that matches its flag
+      // also collects it in Tasks.
       expect(state.todosForSmartList(SmartList.myDay).length, 1);
       expect(state.todosForSmartList(SmartList.important).length, 1);
       expect(state.todosForSmartList(SmartList.planned).length, 1);
-      expect(state.todosForSmartList(SmartList.all).length, 4);
+      expect(state.todosForSmartList(SmartList.tasks).length, 4);
     });
 
-    test('completed list shows finished tasks', () async {
+    test('completed tasks leave the Tasks smart list', () async {
       final todo = await state.addTodo(title: 'Finish me');
+      expect(state.todosForSmartList(SmartList.tasks).length, 1);
       await state.toggleTodo(todo.id);
-      expect(state.todosForSmartList(SmartList.completed).length, 1);
-      expect(state.todosForSmartList(SmartList.all).length, 0);
+      expect(state.todosForSmartList(SmartList.tasks).length, 0);
     });
 
     test('steps can be added and toggled', () async {
