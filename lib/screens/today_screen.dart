@@ -137,6 +137,8 @@ class TodayScreen extends StatelessWidget {
                   onToggle: () => state.toggleTodo(todo.id),
                   onTap: () => _openEditor(context, existing: todo),
                   onDelete: () => state.deleteTodo(todo.id),
+                  onToggleImportant: () => state.toggleImportant(todo.id),
+                  onToggleMyDay: () => state.toggleMyDay(todo.id),
                   onLogTime: (minutes) =>
                       state.logMinutes(state.categoryKeyOf(todo), minutes, todoId: todo.id),
                 ),
@@ -162,7 +164,13 @@ class TodayScreen extends StatelessWidget {
         note: result.note,
         category: result.category,
         priority: result.priority,
+        isImportant: result.isImportant,
+        myDay: result.myDay,
         dueAt: result.dueAt,
+        reminderAt: result.reminderAt,
+        repeat: result.repeat,
+        steps: result.steps,
+        listId: result.listId,
         estimatedMinutes: result.estimatedMinutes,
         pluginId: result.pluginId,
       );

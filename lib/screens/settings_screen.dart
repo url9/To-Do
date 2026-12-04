@@ -3,7 +3,8 @@ import 'package:provider/provider.dart';
 import 'package:todo/l10n/app_localizations.dart';
 import 'package:todo/providers/app_state.dart';
 
-/// Appearance, language, data and about screen.
+/// Appearance, general behaviour, smart lists, notifications, language, data
+/// and about screen.
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
@@ -31,6 +32,50 @@ class SettingsScreen extends StatelessWidget {
               ),
             ]),
             const SizedBox(height: 20),
+
+            _Section(title: l10n.settingsGeneral, children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(l10n.confirmBeforeDelete),
+                value: state.confirmBeforeDelete,
+                onChanged: (v) => state.setConfirmBeforeDelete(v),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(l10n.weekStartsOn),
+                subtitle: Text(state.weekStartsOnMonday ? l10n.weekMonday : l10n.weekSunday),
+                trailing: DropdownButton<bool>(
+                  value: state.weekStartsOnMonday,
+                  items: [
+                    DropdownMenuItem(value: true, child: Text(l10n.weekMonday)),
+                    DropdownMenuItem(value: false, child: Text(l10n.weekSunday)),
+                  ],
+                  onChanged: (v) => state.setWeekStartsOnMonday(v ?? true),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 20),
+
+            _Section(title: l10n.settingsSmartLists, children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(l10n.showEmptySmartLists),
+                value: state.showEmptySmartLists,
+                onChanged: (v) => state.setShowEmptySmartLists(v),
+              ),
+            ]),
+            const SizedBox(height: 20),
+
+            _Section(title: l10n.settingsNotifications, children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(l10n.notificationsEnabled),
+                value: state.notificationsEnabled,
+                onChanged: (v) => state.setNotificationsEnabled(v),
+              ),
+            ]),
+            const SizedBox(height: 20),
+
             _Section(title: l10n.language, children: [
               SegmentedButton<String>(
                 segments: [
@@ -42,6 +87,7 @@ class SettingsScreen extends StatelessWidget {
               ),
             ]),
             const SizedBox(height: 20),
+
             _Section(title: l10n.data, children: [
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -79,10 +125,11 @@ class SettingsScreen extends StatelessWidget {
               ),
             ]),
             const SizedBox(height: 20),
+
             _Section(title: l10n.about, children: [
               Text(l10n.aboutText, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant, height: 1.5)),
               const SizedBox(height: 12),
-              Text('${l10n.version}: 0.1.0', style: const TextStyle(fontSize: 12)),
+              Text('${l10n.version}: 0.2.0', style: const TextStyle(fontSize: 12)),
               Text('${l10n.repository}: github.com/url9/To-Do', style: const TextStyle(fontSize: 12)),
               const SizedBox(height: 10),
               Text(l10n.ohosPlaceholderHint, style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),

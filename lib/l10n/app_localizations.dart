@@ -631,6 +631,414 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Actions appear when a plugin is installed and enabled.'**
   String get enabledOnly;
+
+  /// No description provided for @smartMyDay.
+  ///
+  /// In en, this message translates to:
+  /// **'My Day'**
+  String get smartMyDay;
+
+  /// No description provided for @smartImportant.
+  ///
+  /// In en, this message translates to:
+  /// **'Important'**
+  String get smartImportant;
+
+  /// No description provided for @smartPlanned.
+  ///
+  /// In en, this message translates to:
+  /// **'Planned'**
+  String get smartPlanned;
+
+  /// No description provided for @smartAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All Tasks'**
+  String get smartAll;
+
+  /// No description provided for @smartCompleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Completed'**
+  String get smartCompleted;
+
+  /// No description provided for @smartLists.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart Lists'**
+  String get smartLists;
+
+  /// No description provided for @myLists.
+  ///
+  /// In en, this message translates to:
+  /// **'My Lists'**
+  String get myLists;
+
+  /// No description provided for @newList.
+  ///
+  /// In en, this message translates to:
+  /// **'New list'**
+  String get newList;
+
+  /// No description provided for @editList.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit list'**
+  String get editList;
+
+  /// No description provided for @listNameLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'List name'**
+  String get listNameLabel;
+
+  /// No description provided for @create.
+  ///
+  /// In en, this message translates to:
+  /// **'Create'**
+  String get create;
+
+  /// No description provided for @rename.
+  ///
+  /// In en, this message translates to:
+  /// **'Rename'**
+  String get rename;
+
+  /// No description provided for @duplicate.
+  ///
+  /// In en, this message translates to:
+  /// **'Duplicate'**
+  String get duplicate;
+
+  /// No description provided for @deleteList.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete list'**
+  String get deleteList;
+
+  /// No description provided for @deleteListConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this list? Tasks will be moved to Inbox.'**
+  String get deleteListConfirm;
+
+  /// No description provided for @inbox.
+  ///
+  /// In en, this message translates to:
+  /// **'Inbox'**
+  String get inbox;
+
+  /// No description provided for @listColor.
+  ///
+  /// In en, this message translates to:
+  /// **'Accent'**
+  String get listColor;
+
+  /// No description provided for @tasksCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} tasks'**
+  String tasksCount(int count);
+
+  /// No description provided for @markImportant.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark important'**
+  String get markImportant;
+
+  /// No description provided for @unmarkImportant.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove importance'**
+  String get unmarkImportant;
+
+  /// No description provided for @addToMyDay.
+  ///
+  /// In en, this message translates to:
+  /// **'Add to My Day'**
+  String get addToMyDay;
+
+  /// No description provided for @removeFromMyDay.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from My Day'**
+  String get removeFromMyDay;
+
+  /// No description provided for @reminderLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Reminder'**
+  String get reminderLabel;
+
+  /// No description provided for @setReminder.
+  ///
+  /// In en, this message translates to:
+  /// **'Set reminder'**
+  String get setReminder;
+
+  /// No description provided for @repeatLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Repeat'**
+  String get repeatLabel;
+
+  /// No description provided for @repeatNever.
+  ///
+  /// In en, this message translates to:
+  /// **'Does not repeat'**
+  String get repeatNever;
+
+  /// No description provided for @repeatDaily.
+  ///
+  /// In en, this message translates to:
+  /// **'Every day'**
+  String get repeatDaily;
+
+  /// No description provided for @repeatWeekdays.
+  ///
+  /// In en, this message translates to:
+  /// **'Every weekday'**
+  String get repeatWeekdays;
+
+  /// No description provided for @repeatWeekly.
+  ///
+  /// In en, this message translates to:
+  /// **'Every week'**
+  String get repeatWeekly;
+
+  /// No description provided for @repeatMonthly.
+  ///
+  /// In en, this message translates to:
+  /// **'Every month'**
+  String get repeatMonthly;
+
+  /// No description provided for @repeatYearly.
+  ///
+  /// In en, this message translates to:
+  /// **'Every year'**
+  String get repeatYearly;
+
+  /// No description provided for @repeatCustom.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom'**
+  String get repeatCustom;
+
+  /// No description provided for @repeatCustomDays.
+  ///
+  /// In en, this message translates to:
+  /// **'Repeat on days'**
+  String get repeatCustomDays;
+
+  /// No description provided for @everyN.
+  ///
+  /// In en, this message translates to:
+  /// **'Every {n}'**
+  String everyN(int n);
+
+  /// No description provided for @stepLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Steps'**
+  String get stepLabel;
+
+  /// No description provided for @addStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Add step'**
+  String get addStep;
+
+  /// No description provided for @stepHint.
+  ///
+  /// In en, this message translates to:
+  /// **'New step'**
+  String get stepHint;
+
+  /// No description provided for @listLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'List'**
+  String get listLabel;
+
+  /// No description provided for @dueDateTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Due date & time'**
+  String get dueDateTime;
+
+  /// No description provided for @noDue.
+  ///
+  /// In en, this message translates to:
+  /// **'No due date'**
+  String get noDue;
+
+  /// No description provided for @overdue.
+  ///
+  /// In en, this message translates to:
+  /// **'Overdue'**
+  String get overdue;
+
+  /// No description provided for @todayShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get todayShort;
+
+  /// No description provided for @tomorrowShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Tomorrow'**
+  String get tomorrowShort;
+
+  /// No description provided for @nextWeek.
+  ///
+  /// In en, this message translates to:
+  /// **'Next week'**
+  String get nextWeek;
+
+  /// No description provided for @pickDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick date'**
+  String get pickDate;
+
+  /// No description provided for @pickTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick time'**
+  String get pickTime;
+
+  /// No description provided for @clearDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear date'**
+  String get clearDate;
+
+  /// No description provided for @sortBy.
+  ///
+  /// In en, this message translates to:
+  /// **'Sort by'**
+  String get sortBy;
+
+  /// No description provided for @sortImportance.
+  ///
+  /// In en, this message translates to:
+  /// **'Importance'**
+  String get sortImportance;
+
+  /// No description provided for @sortDueDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Due date'**
+  String get sortDueDate;
+
+  /// No description provided for @sortTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Title'**
+  String get sortTitle;
+
+  /// No description provided for @sortCreated.
+  ///
+  /// In en, this message translates to:
+  /// **'Created'**
+  String get sortCreated;
+
+  /// No description provided for @groupBy.
+  ///
+  /// In en, this message translates to:
+  /// **'Group by'**
+  String get groupBy;
+
+  /// No description provided for @groupNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No grouping'**
+  String get groupNone;
+
+  /// No description provided for @showCompleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Show completed'**
+  String get showCompleted;
+
+  /// No description provided for @hideCompleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide completed'**
+  String get hideCompleted;
+
+  /// No description provided for @settingsGeneral.
+  ///
+  /// In en, this message translates to:
+  /// **'General'**
+  String get settingsGeneral;
+
+  /// No description provided for @settingsSmartLists.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart lists'**
+  String get settingsSmartLists;
+
+  /// No description provided for @settingsNotifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications'**
+  String get settingsNotifications;
+
+  /// No description provided for @confirmBeforeDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm before deleting'**
+  String get confirmBeforeDelete;
+
+  /// No description provided for @weekStartsOn.
+  ///
+  /// In en, this message translates to:
+  /// **'First day of week'**
+  String get weekStartsOn;
+
+  /// No description provided for @weekMonday.
+  ///
+  /// In en, this message translates to:
+  /// **'Monday'**
+  String get weekMonday;
+
+  /// No description provided for @weekSunday.
+  ///
+  /// In en, this message translates to:
+  /// **'Sunday'**
+  String get weekSunday;
+
+  /// No description provided for @showEmptySmartLists.
+  ///
+  /// In en, this message translates to:
+  /// **'Show empty smart lists'**
+  String get showEmptySmartLists;
+
+  /// No description provided for @notificationsEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Task reminders'**
+  String get notificationsEnabled;
+
+  /// No description provided for @allDone.
+  ///
+  /// In en, this message translates to:
+  /// **'All done'**
+  String get allDone;
+
+  /// No description provided for @allDoneHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing left here. Enjoy the calm.'**
+  String get allDoneHint;
+
+  /// No description provided for @stepProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'{done}/{total} steps'**
+  String stepProgress(int done, int total);
 }
 
 class _AppLocalizationsDelegate

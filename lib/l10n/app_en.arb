@@ -102,5 +102,97 @@
   "pluginTabIntro": "Goals and progress contributed by this plugin.",
   "noGoals": "No goals from this plugin",
   "noGoalsHint": "Enable a plugin that contributes goals to see them here.",
-  "enabledOnly": "Actions appear when a plugin is installed and enabled."
+  "enabledOnly": "Actions appear when a plugin is installed and enabled.",
+  "smartMyDay": "My Day",
+  "smartImportant": "Important",
+  "smartPlanned": "Planned",
+  "smartAll": "All Tasks",
+  "smartCompleted": "Completed",
+  "smartLists": "Smart Lists",
+  "myLists": "My Lists",
+  "newList": "New list",
+  "editList": "Edit list",
+  "listNameLabel": "List name",
+  "create": "Create",
+  "rename": "Rename",
+  "duplicate": "Duplicate",
+  "deleteList": "Delete list",
+  "deleteListConfirm": "Delete this list? Tasks will be moved to Inbox.",
+  "inbox": "Inbox",
+  "listColor": "Accent",
+  "tasksCount": "{count} tasks",
+  "@tasksCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "markImportant": "Mark important",
+  "unmarkImportant": "Remove importance",
+  "addToMyDay": "Add to My Day",
+  "removeFromMyDay": "Remove from My Day",
+  "reminderLabel": "Reminder",
+  "setReminder": "Set reminder",
+  "repeatLabel": "Repeat",
+  "repeatNever": "Does not repeat",
+  "repeatDaily": "Every day",
+  "repeatWeekdays": "Every weekday",
+  "repeatWeekly": "Every week",
+  "repeatMonthly": "Every month",
+  "repeatYearly": "Every year",
+  "repeatCustom": "Custom",
+  "repeatCustomDays": "Repeat on days",
+  "everyN": "Every {n}",
+  "@everyN": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "stepLabel": "Steps",
+  "addStep": "Add step",
+  "stepHint": "New step",
+  "listLabel": "List",
+  "dueDateTime": "Due date & time",
+  "noDue": "No due date",
+  "overdue": "Overdue",
+  "todayShort": "Today",
+  "tomorrowShort": "Tomorrow",
+  "nextWeek": "Next week",
+  "pickDate": "Pick date",
+  "pickTime": "Pick time",
+  "clearDate": "Clear date",
+  "sortBy": "Sort by",
+  "sortImportance": "Importance",
+  "sortDueDate": "Due date",
+  "sortTitle": "Title",
+  "sortCreated": "Created",
+  "groupBy": "Group by",
+  "groupNone": "No grouping",
+  "showCompleted": "Show completed",
+  "hideCompleted": "Hide completed",
+  "settingsGeneral": "General",
+  "settingsSmartLists": "Smart lists",
+  "settingsNotifications": "Notifications",
+  "confirmBeforeDelete": "Confirm before deleting",
+  "weekStartsOn": "First day of week",
+  "weekMonday": "Monday",
+  "weekSunday": "Sunday",
+  "showEmptySmartLists": "Show empty smart lists",
+  "notificationsEnabled": "Task reminders",
+  "allDone": "All done",
+  "allDoneHint": "Nothing left here. Enjoy the calm.",
+  "stepProgress": "{done}/{total} steps",
+  "@stepProgress": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  }
 }

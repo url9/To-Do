@@ -282,4 +282,215 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get enabledOnly =>
       'Actions appear when a plugin is installed and enabled.';
+
+  @override
+  String get smartMyDay => 'My Day';
+
+  @override
+  String get smartImportant => 'Important';
+
+  @override
+  String get smartPlanned => 'Planned';
+
+  @override
+  String get smartAll => 'All Tasks';
+
+  @override
+  String get smartCompleted => 'Completed';
+
+  @override
+  String get smartLists => 'Smart Lists';
+
+  @override
+  String get myLists => 'My Lists';
+
+  @override
+  String get newList => 'New list';
+
+  @override
+  String get editList => 'Edit list';
+
+  @override
+  String get listNameLabel => 'List name';
+
+  @override
+  String get create => 'Create';
+
+  @override
+  String get rename => 'Rename';
+
+  @override
+  String get duplicate => 'Duplicate';
+
+  @override
+  String get deleteList => 'Delete list';
+
+  @override
+  String get deleteListConfirm =>
+      'Delete this list? Tasks will be moved to Inbox.';
+
+  @override
+  String get inbox => 'Inbox';
+
+  @override
+  String get listColor => 'Accent';
+
+  @override
+  String tasksCount(int count) {
+    return '$count tasks';
+  }
+
+  @override
+  String get markImportant => 'Mark important';
+
+  @override
+  String get unmarkImportant => 'Remove importance';
+
+  @override
+  String get addToMyDay => 'Add to My Day';
+
+  @override
+  String get removeFromMyDay => 'Remove from My Day';
+
+  @override
+  String get reminderLabel => 'Reminder';
+
+  @override
+  String get setReminder => 'Set reminder';
+
+  @override
+  String get repeatLabel => 'Repeat';
+
+  @override
+  String get repeatNever => 'Does not repeat';
+
+  @override
+  String get repeatDaily => 'Every day';
+
+  @override
+  String get repeatWeekdays => 'Every weekday';
+
+  @override
+  String get repeatWeekly => 'Every week';
+
+  @override
+  String get repeatMonthly => 'Every month';
+
+  @override
+  String get repeatYearly => 'Every year';
+
+  @override
+  String get repeatCustom => 'Custom';
+
+  @override
+  String get repeatCustomDays => 'Repeat on days';
+
+  @override
+  String everyN(int n) {
+    return 'Every $n';
+  }
+
+  @override
+  String get stepLabel => 'Steps';
+
+  @override
+  String get addStep => 'Add step';
+
+  @override
+  String get stepHint => 'New step';
+
+  @override
+  String get listLabel => 'List';
+
+  @override
+  String get dueDateTime => 'Due date & time';
+
+  @override
+  String get noDue => 'No due date';
+
+  @override
+  String get overdue => 'Overdue';
+
+  @override
+  String get todayShort => 'Today';
+
+  @override
+  String get tomorrowShort => 'Tomorrow';
+
+  @override
+  String get nextWeek => 'Next week';
+
+  @override
+  String get pickDate => 'Pick date';
+
+  @override
+  String get pickTime => 'Pick time';
+
+  @override
+  String get clearDate => 'Clear date';
+
+  @override
+  String get sortBy => 'Sort by';
+
+  @override
+  String get sortImportance => 'Importance';
+
+  @override
+  String get sortDueDate => 'Due date';
+
+  @override
+  String get sortTitle => 'Title';
+
+  @override
+  String get sortCreated => 'Created';
+
+  @override
+  String get groupBy => 'Group by';
+
+  @override
+  String get groupNone => 'No grouping';
+
+  @override
+  String get showCompleted => 'Show completed';
+
+  @override
+  String get hideCompleted => 'Hide completed';
+
+  @override
+  String get settingsGeneral => 'General';
+
+  @override
+  String get settingsSmartLists => 'Smart lists';
+
+  @override
+  String get settingsNotifications => 'Notifications';
+
+  @override
+  String get confirmBeforeDelete => 'Confirm before deleting';
+
+  @override
+  String get weekStartsOn => 'First day of week';
+
+  @override
+  String get weekMonday => 'Monday';
+
+  @override
+  String get weekSunday => 'Sunday';
+
+  @override
+  String get showEmptySmartLists => 'Show empty smart lists';
+
+  @override
+  String get notificationsEnabled => 'Task reminders';
+
+  @override
+  String get allDone => 'All done';
+
+  @override
+  String get allDoneHint => 'Nothing left here. Enjoy the calm.';
+
+  @override
+  String stepProgress(int done, int total) {
+    return '$done/$total steps';
+  }
 }

@@ -278,4 +278,214 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get enabledOnly => '安装并启用插件后，这里会显示快捷操作。';
+
+  @override
+  String get smartMyDay => '我的一天';
+
+  @override
+  String get smartImportant => '重要';
+
+  @override
+  String get smartPlanned => '计划内';
+
+  @override
+  String get smartAll => '全部任务';
+
+  @override
+  String get smartCompleted => '已完成';
+
+  @override
+  String get smartLists => '智能列表';
+
+  @override
+  String get myLists => '我的清单';
+
+  @override
+  String get newList => '新建清单';
+
+  @override
+  String get editList => '编辑清单';
+
+  @override
+  String get listNameLabel => '清单名称';
+
+  @override
+  String get create => '创建';
+
+  @override
+  String get rename => '重命名';
+
+  @override
+  String get duplicate => '复制清单';
+
+  @override
+  String get deleteList => '删除清单';
+
+  @override
+  String get deleteListConfirm => '删除该清单？其中的任务将移至收件箱。';
+
+  @override
+  String get inbox => '收件箱';
+
+  @override
+  String get listColor => '标记';
+
+  @override
+  String tasksCount(int count) {
+    return '$count 项任务';
+  }
+
+  @override
+  String get markImportant => '标记为重要';
+
+  @override
+  String get unmarkImportant => '取消重要';
+
+  @override
+  String get addToMyDay => '添加到我的一天';
+
+  @override
+  String get removeFromMyDay => '从我的一天移除';
+
+  @override
+  String get reminderLabel => '提醒';
+
+  @override
+  String get setReminder => '设置提醒';
+
+  @override
+  String get repeatLabel => '重复';
+
+  @override
+  String get repeatNever => '不重复';
+
+  @override
+  String get repeatDaily => '每天';
+
+  @override
+  String get repeatWeekdays => '每个工作日';
+
+  @override
+  String get repeatWeekly => '每周';
+
+  @override
+  String get repeatMonthly => '每月';
+
+  @override
+  String get repeatYearly => '每年';
+
+  @override
+  String get repeatCustom => '自定义';
+
+  @override
+  String get repeatCustomDays => '重复于';
+
+  @override
+  String everyN(int n) {
+    return '每 $n';
+  }
+
+  @override
+  String get stepLabel => '步骤';
+
+  @override
+  String get addStep => '添加步骤';
+
+  @override
+  String get stepHint => '新步骤';
+
+  @override
+  String get listLabel => '清单';
+
+  @override
+  String get dueDateTime => '截止日期与时间';
+
+  @override
+  String get noDue => '无截止日期';
+
+  @override
+  String get overdue => '已逾期';
+
+  @override
+  String get todayShort => '今天';
+
+  @override
+  String get tomorrowShort => '明天';
+
+  @override
+  String get nextWeek => '下周';
+
+  @override
+  String get pickDate => '选择日期';
+
+  @override
+  String get pickTime => '选择时间';
+
+  @override
+  String get clearDate => '清除日期';
+
+  @override
+  String get sortBy => '排序';
+
+  @override
+  String get sortImportance => '重要性';
+
+  @override
+  String get sortDueDate => '截止日期';
+
+  @override
+  String get sortTitle => '标题';
+
+  @override
+  String get sortCreated => '创建时间';
+
+  @override
+  String get groupBy => '分组';
+
+  @override
+  String get groupNone => '不分组';
+
+  @override
+  String get showCompleted => '显示已完成';
+
+  @override
+  String get hideCompleted => '隐藏已完成';
+
+  @override
+  String get settingsGeneral => '常规';
+
+  @override
+  String get settingsSmartLists => '智能列表';
+
+  @override
+  String get settingsNotifications => '通知';
+
+  @override
+  String get confirmBeforeDelete => '删除前确认';
+
+  @override
+  String get weekStartsOn => '每周开始于';
+
+  @override
+  String get weekMonday => '周一';
+
+  @override
+  String get weekSunday => '周日';
+
+  @override
+  String get showEmptySmartLists => '显示空的智能列表';
+
+  @override
+  String get notificationsEnabled => '任务提醒';
+
+  @override
+  String get allDone => '全部完成';
+
+  @override
+  String get allDoneHint => '这里已经清空了，享受片刻宁静。';
+
+  @override
+  String stepProgress(int done, int total) {
+    return '$done/$total 步骤';
+  }
 }

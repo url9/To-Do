@@ -5,6 +5,22 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-04
+
+### Added
+
+- Smart lists: My Day, Important, Planned, All Tasks and Completed, shown in a
+  navigation drawer alongside custom lists.
+- Custom lists with create / rename / duplicate / delete and monochrome accents;
+  deleting a list moves its tasks to Inbox.
+- Rich task fields: importance star, My Day flag, due date with time, reminder,
+  recurrence rules (daily / weekdays / weekly / monthly / yearly / custom) and
+  subtask steps. Recurring tasks spawn the next occurrence on completion.
+- Task list search, sorting (importance / due date / title / created) and
+  grouping (list / priority).
+- Settings for confirm-before-delete, first day of week, empty smart-list
+  visibility and task reminders.
+
 ## [0.1.2] - 2026-12-04
 
 ### Fixed
