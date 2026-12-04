@@ -134,7 +134,14 @@ class AppTheme {
       chipTheme: base.chipTheme.copyWith(
         side: BorderSide(color: scheme.outline),
         selectedColor: dark ? Colors.white : Colors.black,
-        labelStyle: TextStyle(color: scheme.onSurface),
+        // The label must follow the same state as the checkmark: on a selected
+        // chip the background flips (black in light / white in dark), so the
+        // text has to invert with it — otherwise black-on-black.
+        labelStyle: TextStyle(
+          color: WidgetStateColor.resolveWith((states) => states.contains(WidgetState.selected)
+              ? (dark ? Colors.black : Colors.white)
+              : scheme.onSurface),
+        ),
       ),
       listTileTheme: ListTileThemeData(
         iconColor: scheme.onSurface,

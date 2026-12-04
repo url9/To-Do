@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - 2026-12-04
+
+### Fixed
+
+- Selected chips no longer render black text on a dark selected background;
+  the label now inverts with the checkmark (white on dark selection in the
+  light theme, black in the dark theme).
+- Restored long-press on custom lists on the Home screen: rename / duplicate /
+  delete, with confirmation before deletion.
+- The add FAB menu now unfolds upward instead of downward, clear of the bottom
+  navigation bar.
+
 ## [0.5.0] - 2026-12-04
 
 ### Added

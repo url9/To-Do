@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:todo/l10n/app_localizations.dart';
 import 'package:todo/models/plugin.dart';
+import 'package:todo/models/todo.dart';
 import 'package:todo/providers/app_state.dart';
 import 'package:todo/widgets/progress_ring.dart';
 import 'package:todo/widgets/section_header.dart';
@@ -69,29 +70,11 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-      floatingActionButton: MenuAnchor(
-        menuChildren: [
-          MenuItemButton(
-            leadingIcon: const Icon(Icons.playlist_add),
-            onPressed: () => _showNewListDialog(context),
-            child: Text(l10n.newList),
-          ),
-          MenuItemButton(
-            leadingIcon: const Icon(Icons.group_add_outlined),
-            onPressed: () => _showGroupSoon(context),
-            child: Text(l10n.newGroup),
-          ),
+      floatingActionButton: _UpwardFabMenu(
+        items: [
+          _FabMenuItem(icon: Icons.playlist_add, label: l10n.newList, onTap: () => _showNewListDialog(context)),
+          _FabMenuItem(icon: Icons.group_add_outlined, label: l10n.newGroup, onTap: () => _showGroupSoon(context)),
         ],
-        builder: (context, controller, child) => FloatingActionButton(
-          onPressed: () {
-            if (controller.isOpen) {
-              controller.close();
-            } else {
-              controller.open();
-            }
-          },
-          child: const Icon(Icons.add),
-        ),
       ),
       body: SafeArea(
         child: ListView(
@@ -117,6 +100,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 count: state.countForList(list.id),
                 showCount: true,
                 onTap: () => _openTarget(state, NavTarget('list', list.id)),
+                onLongPress: () => _showListOptions(context, list),
               ),
           ],
         ),
@@ -130,6 +114,7 @@ class _HomeScreenState extends State<HomeScreen> {
     required int count,
     required bool showCount,
     required VoidCallback onTap,
+    VoidCallback? onLongPress,
   }) {
     if (!showCount) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme;
@@ -141,7 +126,89 @@ class _HomeScreenState extends State<HomeScreen> {
           ? Text('$count', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant))
           : null,
       onTap: onTap,
+      onLongPress: onLongPress,
     );
+  }
+
+  /// Long-press actions for a custom list: rename / duplicate / delete.
+  Future<void> _showListOptions(BuildContext context, TodoList list) async {
+    final l10n = AppLocalizations.of(context);
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.edit_outlined),
+              title: Text(l10n.rename),
+              onTap: () => Navigator.pop(context, 'rename'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.copy_outlined),
+              title: Text(l10n.duplicate),
+              onTap: () => Navigator.pop(context, 'duplicate'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline),
+              title: Text(l10n.deleteList),
+              onTap: () => Navigator.pop(context, 'delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!context.mounted) return;
+    final state = context.read<AppState>();
+    if (action == 'rename') {
+      await _showListDialog(context, existing: list);
+    } else if (action == 'duplicate') {
+      await state.duplicateList(list.id);
+    } else if (action == 'delete') {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(l10n.deleteList),
+          content: Text(l10n.deleteListConfirm),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(l10n.cancel)),
+            TextButton(onPressed: () => Navigator.pop(context, true), child: Text(l10n.delete)),
+          ],
+        ),
+      );
+      if (confirmed == true) await state.deleteList(list.id);
+    }
+  }
+
+  /// Dialog used both for creating a new list and for renaming an existing one.
+  Future<void> _showListDialog(BuildContext context, {TodoList? existing}) async {
+    final l10n = AppLocalizations.of(context);
+    final state = context.read<AppState>();
+    final controller = TextEditingController(text: existing?.name ?? '');
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(existing == null ? l10n.newList : l10n.editList),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(labelText: l10n.listNameLabel),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(l10n.cancel)),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: Text(l10n.create)),
+        ],
+      ),
+    );
+    if (result != true) return;
+    final name = controller.text.trim();
+    if (name.isEmpty) return;
+    if (existing == null) {
+      await state.addList(name);
+    } else {
+      await state.renameList(existing.id, name);
+    }
   }
 
   Future<void> _showNewListDialog(BuildContext context) async {
@@ -172,6 +239,80 @@ class _HomeScreenState extends State<HomeScreen> {
     final l10n = AppLocalizations.of(context);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(l10n.createGroupSoon)),
+    );
+  }
+}
+
+/// A single label+icon action in the FAB speed-dial menu.
+class _FabMenuItem {
+  const _FabMenuItem({required this.icon, required this.label, required this.onTap});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+}
+
+/// Speed-dial FAB whose menu grows upward from the button.
+///
+/// Scaffold anchors a `floatingActionButton` by its bottom edge. Stacking the
+/// FAB at the bottom of a bottom-aligned Column and inserting the menu items
+/// above it makes them unfold upward, clear of the bottom navigation bar —
+/// unlike MenuAnchor's default downward placement.
+class _UpwardFabMenu extends StatefulWidget {
+  const _UpwardFabMenu({required this.items});
+
+  final List<_FabMenuItem> items;
+
+  @override
+  State<_UpwardFabMenu> createState() => _UpwardFabMenuState();
+}
+
+class _UpwardFabMenuState extends State<_UpwardFabMenu> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final reversed = widget.items.reversed.toList();
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        if (_open)
+          for (final item in reversed)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Material(
+                color: scheme.surface,
+                surfaceTintColor: Colors.transparent,
+                elevation: 3,
+                borderRadius: BorderRadius.circular(12),
+                child: InkWell(
+                  onTap: () {
+                    setState(() => _open = false);
+                    item.onTap();
+                  },
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(item.icon, size: 20, color: scheme.onSurface),
+                        const SizedBox(width: 12),
+                        Text(item.label,
+                            style: TextStyle(color: scheme.onSurface, fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        FloatingActionButton(
+          onPressed: () => setState(() => _open = !_open),
+          child: Icon(_open ? Icons.close : Icons.add),
+        ),
+      ],
     );
   }
 }
