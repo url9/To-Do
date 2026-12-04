@@ -35,6 +35,34 @@ class _TaskListScreenState extends State<TaskListScreen> {
 
   bool get _isSearch => widget.target.kind == 'search';
 
+  /// `compose` targets are pushed by the public `openCompose` API (e.g. the
+  /// quick-actions tray). They open the editor immediately, then pop on done.
+  bool get _isCompose => widget.target.kind == 'compose';
+
+  @override
+  void initState() {
+    super.initState();
+    if (_isCompose) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openComposeFromTarget());
+    }
+  }
+
+  Future<void> _openComposeFromTarget() async {
+    if (!mounted) return;
+    final parts = widget.target.value.split('|');
+    final listId = parts.isNotEmpty && parts.first.isNotEmpty
+        ? parts.first
+        : AppState.unassignedListId;
+    final preset = parts.length > 1 ? parts[1] : '';
+    await _openEditor(
+      context,
+      listId: listId,
+      presetMyDay: preset == 'myDay',
+      presetImportant: preset == 'important',
+    );
+    if (mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);

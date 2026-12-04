@@ -1,0 +1,67 @@
+{
+  "name": "todo-quick-actions",
+  "version": "2.0.0",
+  "description": "Built-in pull-down quick action tray for the home screen.",
+  "main": "index.js",
+  "author": "To Do",
+  "todoPlugin": {
+    "id": "builtin.quickActions",
+    "builtin": true,
+    "defaultEnabled": true,
+    "displayName": {
+      "en": "Quick Actions",
+      "zh": "快捷操作"
+    },
+    "description": {
+      "en": "Pull down the home screen for one-tap shortcuts. Can be turned off, cannot be uninstalled.",
+      "zh": "下拉首页即可使用快捷入口。可关闭，不可卸载。"
+    },
+    "contributes": {
+      "quickActions": [
+        {
+          "id": "new-task",
+          "title": { "en": "New task", "zh": "新建任务" },
+          "icon": "add",
+          "handler": "newTask"
+        },
+        {
+          "id": "my-day",
+          "title": { "en": "My Day", "zh": "我的一天" },
+          "icon": "wb_sunny",
+          "handler": "openMyDay"
+        },
+        {
+          "id": "important",
+          "title": { "en": "Important", "zh": "重要" },
+          "icon": "star",
+          "handler": "openImportant"
+        },
+        {
+          "id": "planned",
+          "title": { "en": "Planned", "zh": "计划内" },
+          "icon": "calendar_month",
+          "handler": "openPlanned"
+        },
+        {
+          "id": "tasks",
+          "title": { "en": "Tasks", "zh": "任务" },
+          "icon": "checklist",
+          "handler": "openTasks"
+        },
+        {
+          "id": "focus-25",
+          "title": { "en": "Focus 25m", "zh": "专注 25 分钟" },
+          "icon": "bolt",
+          "handler": "focus25",
+          "args": { "minutes": 25 }
+        },
+        {
+          "id": "toggle-stats",
+          "title": { "en": "Statistics", "zh": "统计模块" },
+          "icon": "auto_graph",
+          "handler": "toggleStats"
+        }
+      ]
+    }
+  }
+}

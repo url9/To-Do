@@ -16,10 +16,11 @@ A plugin is a directory containing:
 
 Most plugins are distributed separately and installed by the user. The app may
 bundle a small set of **built-in plugins** under `assets/plugins/<id>/` (each a
-normal `package.json` + `index.js`, e.g. `builtin.stats`). Built-ins use the same
-manifest/runtime/API path as installed plugins but are pre-bundled, start
-disabled, are togglable and can never be uninstalled. Never `npm publish`
-custom functionality.
+normal `package.json` + `index.js`, e.g. `builtin.stats` or
+`builtin.quickActions`). Built-ins use the same manifest/runtime/API path as
+installed plugins but are pre-bundled; their initial state comes from
+`todoPlugin.defaultEnabled` (default `false`), they are togglable and can never
+be uninstalled. Never `npm publish` custom functionality.
 
 ## Manifest contract
 
@@ -28,7 +29,9 @@ custom functionality.
 
 - `tabs[]` — `{id, title, icon}`; adds a navigation tab rendering the plugin's goals.
 - `goals[]` — `{id, category, weeklyMinutes, title, hint}`.
-- `quickActions[]` — `{id, title, category, estimatedMinutes, presetTitle}`.
+- `quickActions[]` — `{id, title, icon, handler, args}` (v2, invokes the plugin
+  handler through the public API) or the legacy
+  `{id, title, category, estimatedMinutes, presetTitle}` add-todo shortcut.
 - `homeCards[]` — `{id, handler, icon, title, subtitle}`; a card on the home
   screen while the plugin is enabled, numbers supplied by `handler`.
 
@@ -55,18 +58,20 @@ domain-specific category in the core app.
 
 ## Host API surface (`require('todo')`)
 
-Keep the bridge and `AppState.applyIntent` in sync. Read methods: `version`,
+Keep the bridge and `AppState.applyIntent` in sync. The bridge version follows
+its own semantic-version track (currently `2.0.0`), independent of the app
+version; breaking API changes bump its major. Read methods: `version`,
 `unassignedListId()`, `inboxListId()`, `allTasks()`, `task(id)`, `allLists()`,
 `list(id)`, `smart(key)`, `myDay()`, `important()`, `planned()`, `tasks()`,
 `tasksInList(id)`, `settings()`, `stats()`, `sessions()`, `plugins()`,
-`homeCards()`, `todayTasks()`. Write methods (enqueue intents):
-`addTodo`, `updateTodo`, `deleteTodo`, `toggleTodo`, `toggleImportant`,
+`homeCards()`, `quickActions()` (v2), `todayTasks()`. Write methods (enqueue
+intents): `addTodo`, `updateTodo`, `deleteTodo`, `toggleTodo`, `toggleImportant`,
 `toggleMyDay`, `addStep`, `toggleStep`, `deleteStep`, `addList`, `renameList`,
 `deleteList`, `logMinutes`, `setThemeMode`, `setLocale`,
 `setConfirmBeforeDelete`, `setWeekStartsOnMonday`, `setShowEmptySmartLists`,
 `setNotificationsEnabled`, `togglePlugin`, `openSmartList`, `openList`,
-`openTask`, `clearList`. When adding a host capability to the app, expose a
-matching bridge read/write so plugins can use it too. See
+`openTask`, `openCompose()` (v2), `clearList`. When adding a host capability to
+the app, expose a matching bridge read/write so plugins can use it too. See
 `docs/PLUGIN_PROTOCOL.md` for the full contract.
 
 ## Install paths

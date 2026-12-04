@@ -49,8 +49,9 @@
   }
 
   var api = {
-    // Version of this host API surface.
-    version: '1.0.0',
+    // Version of this host API surface. v2 is a breaking release: the read
+    // surface is consolidated and new host-capability intents are added.
+    version: '2.0.0',
     unassignedListId: function () { return snapshot().unassignedListId != null ? snapshot().unassignedListId : ''; },
     inboxListId: function () { return snapshot().inboxListId || 'inbox'; },
 
@@ -75,6 +76,8 @@
     sessions: function () { return clone(snapshot().sessions || {}); },
     plugins: function () { return clone(snapshot().plugins || []); },
     homeCards: function () { return clone(snapshot().homeCards || []); },
+    // v2: quick actions that populate the home pull-down tray.
+    quickActions: function () { return clone(snapshot().quickActions || []); },
     todayTasks: function () { return clone(snapshot().todayTasks || []); },
 
     // ---- Write API (record intents) --------------------------------------
@@ -116,6 +119,10 @@
     openSmartList: function (key) { return intent('openSmartList', { key: key }); },
     openList: function (listId) { return intent('openList', { listId: listId }); },
     openTask: function (taskId) { return intent('openTask', { taskId: taskId }); },
+    // v2: open the new-task composer sheet (optionally pre-filled).
+    openCompose: function (opts) {
+      return intent('openCompose', opts || {});
+    },
     // Clear an "unassigned" task back to the Tasks smart list.
     clearList: function (taskId) { return intent('clearList', { taskId: taskId }); }
   };

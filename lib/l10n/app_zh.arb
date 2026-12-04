@@ -215,5 +215,6 @@
         "type": "int"
       }
     }
-  }
+  },
+  "noQuickActions": "暂无快捷操作"
 }

@@ -557,4 +557,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String goalTasksDone(int done, int total) {
     return '完成 $done/$total';
   }
+
+  @override
+  String get noQuickActions => '暂无快捷操作';
 }

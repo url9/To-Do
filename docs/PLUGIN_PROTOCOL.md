@@ -1,13 +1,17 @@
 # Plugin protocol
 
 A plugin is a plain directory with a standard `package.json`. Plugins are
-either installed by the user or **built-in**: the app ships one built-in
-plugin, the **Statistics Module** (`assets/plugins/stats/`). Built-ins follow
-the exact same manifest, runtime and API path as installed plugins — they are
-only different in policy: they are pre-bundled, start disabled, can be toggled
+either installed by the user or **built-in**: the app ships two built-in
+plugins — the **Statistics Module** (`assets/plugins/stats/`, off by default)
+and **Quick Actions** (`assets/plugins/quick-actions/`, on by default). Both
+drive the home screen; the Quick Actions plugin owns the pull-down tray.
+Built-ins follow the exact same manifest, runtime and API path as installed
+plugins — they are only different in policy: they are pre-bundled, their
+initial state comes from `todoPlugin.defaultEnabled`, they can be toggled
 on/off, and cannot be uninstalled (the uninstall button is disabled). This
 means the app's own features are built with the same public API available to
-any third-party plugin. Ready-made plugins live in
+any third-party plugin. `defaultEnabled` defaults to `false` when omitted.
+Ready-made plugins live in
 [To-Do-plugins](https://github.com/url9/To-Do-plugins). Installed plugin files
 are stored in the app's local preferences, so the runtime never touches the
 filesystem path provider.
@@ -71,7 +75,11 @@ Standard npm fields plus a `todoPlugin` section:
   defined; the tab renders the plugin's `goals`.
 - `contributes.goals` — weekly goals shown in the plugin's tab. `category` is
   a free-form key used to match logged minutes.
-- `contributes.quickActions` — chips on the Today screen that create tasks.
+- `contributes.quickActions` — shortcuts in the home pull-down tray. Each has
+  `id`, a localized `title`, an `icon`, and either a `handler` (v2: the host
+  invokes that JS function on the plugin with `args`, giving it the full public
+  API) or the legacy `category` / `estimatedMinutes` / `presetTitle` fields
+  (the host creates a task). The built-in Quick Actions plugin uses handlers.
 - `contributes.homeCards` — a card shown on the home screen while the plugin
   is enabled. Each entry has `id`, `handler`, `icon`, `title` and `subtitle`
   (both localized). The host renders the shell and calls `handler` through the
@@ -150,7 +158,7 @@ empty stub; the host injects the real bridge before every handler call).
 
 | Member | Returns | Description |
 | --- | --- | --- |
-| `version` | string | Host API version (`1.0.0`). |
+| `version` | string | Host API version (`2.0.0`). The API follows its own semantic-version track, independent of the app version. |
 | `unassignedListId()` | string | Sentinel list id for unassigned tasks (usually `''`). |
 | `inboxListId()` | string | Id of the pre-seeded, deletable Inbox list. |
 
@@ -176,6 +184,7 @@ start of the handler call. Within one handler the view is consistent.
 | `sessions()` | object | Logged minutes keyed by `'<date>|<category>'`. |
 | `plugins()` | array | Installed + built-in plugins: `{ id, name, enabled, builtin, source }`. |
 | `homeCards()` | array | Home cards from enabled plugins, each with its `pluginId`. |
+| `quickActions()` (v2) | array | Quick actions from enabled plugins that populate the home pull-down tray. Each has `id`, `title`, `icon`, `handler`, `args` and `pluginId`. |
 | `todayTasks()` | Todo[] | Tasks due today or created today. |
 
 Smart lists are views, not storage: a task created from `myDay()` is still
@@ -213,6 +222,7 @@ host applies after the handler returns. Each returns `{ op, ok: true }`.
 | `openSmartList(key)` | `openSmartList` | Navigate to a smart list (`myDay`/`important`/`planned`/`tasks`). |
 | `openList(listId)` | `openList` | Navigate to a custom list. |
 | `openTask(taskId)` | `openTask` | Open a task editor. |
+| `openCompose(opts?)` (v2) | `openCompose` | Open the new-task composer. `opts`: `listId`, `preset` (`myDay`/`important`). |
 | `clearList(taskId)` | `clearList` | Move a task back to unassigned ("Tasks"). |
 
 Unknown ops, missing required args and failing plugins are ignored by the host.

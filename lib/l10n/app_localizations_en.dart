@@ -565,4 +565,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String goalTasksDone(int done, int total) {
     return '$done/$total done';
   }
+
+  @override
+  String get noQuickActions => 'No quick actions available';
 }

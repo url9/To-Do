@@ -239,5 +239,6 @@
         "type": "int"
       }
     }
-  }
+  },
+  "noQuickActions": "No quick actions available"
 }

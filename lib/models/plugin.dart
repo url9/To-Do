@@ -121,14 +121,24 @@ class PluginHomeCard {
       };
 }
 
-/// A quick action contributed by a plugin, exposed on the Today screen.
+/// A quick action contributed by a plugin, shown in the home pull-down tray.
+///
+/// Two ways to execute, selected by which fields are present:
+///  - Legacy declarative form: [category] / [estimatedMinutes] / [presetTitle]
+///    build an `addTodo` intent through the host.
+///  - Handler form (API v2): [handler] names a JS function on the same plugin;
+///    the host invokes it with [args] so the plugin can use the full public
+///    bridge (navigate, toggle plugins, log time, ...).
 class PluginAction {
   const PluginAction({
     required this.id,
     required this.title,
-    required this.category,
-    required this.estimatedMinutes,
+    this.category = 'general',
+    this.estimatedMinutes = 0,
     this.presetTitle = '',
+    this.icon = 'bolt',
+    this.handler = '',
+    this.args = const <String, dynamic>{},
   });
 
   final String id;
@@ -136,6 +146,13 @@ class PluginAction {
   final String category;
   final int estimatedMinutes;
   final String presetTitle;
+  final String icon;
+  final String handler;
+  final Map<String, dynamic> args;
+
+  /// True when this action runs a plugin handler instead of the legacy
+  /// add-todo shortcut.
+  bool get isHandler => handler.isNotEmpty;
 
   factory PluginAction.fromJson(Map<String, dynamic> json) => PluginAction(
         id: json['id'] as String? ?? '',
@@ -143,6 +160,11 @@ class PluginAction {
         category: json['category'] as String? ?? 'general',
         estimatedMinutes: (json['estimatedMinutes'] as num?)?.toInt() ?? 0,
         presetTitle: json['presetTitle'] as String? ?? '',
+        icon: json['icon'] as String? ?? 'bolt',
+        handler: json['handler'] as String? ?? '',
+        args: json['args'] is Map
+            ? Map<String, dynamic>.from(json['args'] as Map)
+            : const <String, dynamic>{},
       );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -151,6 +173,9 @@ class PluginAction {
         'category': category,
         'estimatedMinutes': estimatedMinutes,
         'presetTitle': presetTitle,
+        'icon': icon,
+        'handler': handler,
+        'args': args,
       };
 }
 
@@ -169,6 +194,7 @@ class PluginManifest {
     this.tabs = const <PluginTab>[],
     this.tabHandler,
     this.homeCards = const <PluginHomeCard>[],
+    this.defaultEnabled = false,
   });
 
   final String id;
@@ -186,6 +212,10 @@ class PluginManifest {
   /// board). When null the tab falls back to rendering manifest goals only.
   final String? tabHandler;
   final List<PluginHomeCard> homeCards;
+
+  /// Whether a built-in starts enabled on first launch. Third-party plugins
+  /// are always enabled on install; only built-ins use this initial policy.
+  final bool defaultEnabled;
 
   factory PluginManifest.fromJson(Map<String, dynamic> json) {
     final plugin = Map<String, dynamic>.from(json['todoPlugin'] as Map? ?? const <String, dynamic>{});
@@ -218,6 +248,7 @@ class PluginManifest {
           .whereType<Map>()
           .map((e) => PluginHomeCard.fromJson(Map<String, dynamic>.from(e)))
           .toList(),
+      defaultEnabled: plugin['defaultEnabled'] as bool? ?? false,
     );
   }
 
@@ -231,6 +262,7 @@ class PluginManifest {
         'todoPlugin': <String, dynamic>{
           'id': id,
           'displayName': name.toJson(),
+          'defaultEnabled': defaultEnabled,
           'contributes': <String, dynamic>{
             'goals': goals.map((g) => g.toJson()).toList(),
             'quickActions': actions.map((a) => a.toJson()).toList(),

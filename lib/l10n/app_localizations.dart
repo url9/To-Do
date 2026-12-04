@@ -1165,6 +1165,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{done}/{total} done'**
   String goalTasksDone(int done, int total);
+
+  /// No description provided for @noQuickActions.
+  ///
+  /// In en, this message translates to:
+  /// **'No quick actions available'**
+  String get noQuickActions;
 }
 
 class _AppLocalizationsDelegate

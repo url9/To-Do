@@ -21,7 +21,7 @@ enum SmartList { myDay, important, planned, tasks }
 class NavTarget {
   const NavTarget(this.kind, this.value);
 
-  /// One of: `smart`, `list`, `task`, `home`.
+  /// One of: `smart`, `list`, `task`, `home`, `compose`.
   final String kind;
   final String value;
 }
@@ -84,6 +84,14 @@ class AppState extends ChangeNotifier {
   List<(PluginRecord, PluginHomeCard)> get enabledHomeCards => <(PluginRecord, PluginHomeCard)>[
         for (final record in enabledPlugins)
           for (final card in record.manifest.homeCards) (record, card),
+      ];
+
+  /// All quick actions contributed by enabled plugins, paired with their owner.
+  /// The pull-down tray renders exactly this list, so any plugin can add a
+  /// shortcut through the same public contribution point as the built-in.
+  List<(PluginRecord, PluginAction)> get enabledQuickActions => <(PluginRecord, PluginAction)>[
+        for (final record in enabledPlugins)
+          for (final action in record.manifest.actions) (record, action),
       ];
 
   ThemeMode get themeMode => _themeMode;
@@ -689,6 +697,14 @@ class AppState extends ChangeNotifier {
                   'pluginId': entry.$1.manifest.id,
                 })
             .toList(),
+        // Quick actions from enabled plugins (the pull-down tray). Each carries
+        // its pluginId so the host can invoke the owning handler.
+        'quickActions': enabledQuickActions
+            .map((entry) => <String, dynamic>{
+                  ...entry.$2.toJson(),
+                  'pluginId': entry.$1.manifest.id,
+                })
+            .toList(),
         // Today's tasks (due today or created today), for dashboard plugins.
         'todayTasks': _todos.where((t) => t.isToday).map((t) => t.toJson()).toList(),
       };
@@ -710,6 +726,7 @@ class AppState extends ChangeNotifier {
         op == 'openSmartList' ||
         op == 'openList' ||
         op == 'openTask' ||
+        op == 'openCompose' ||
         op == 'clearList') {
       return _applyCapabilityIntent(op, args);
     }
@@ -744,6 +761,13 @@ class AppState extends ChangeNotifier {
         final taskId = args['taskId'] as String?;
         if (taskId == null) return false;
         requestNavigation(NavTarget('task', taskId));
+        return true;
+      case 'openCompose':
+        // v2 capability: open the new-task composer. Payload may carry a
+        // listId; smart presets are encoded into value as `key:value`.
+        final listId = args['listId'] as String? ?? unassignedListId;
+        final preset = args['preset'] as String? ?? '';
+        requestNavigation(NavTarget('compose', '$listId|$preset'));
         return true;
       case 'clearList':
         final taskId = args['taskId'] as String?;

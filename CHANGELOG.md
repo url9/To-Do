@@ -5,6 +5,28 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-04
+
+### Added
+
+- New built-in plugin **Quick Actions** (`builtin.quickActions`), enabled by
+  default, can be toggled off and never uninstalled — split into its own
+  `assets/plugins/quick-actions/` folder exactly like the Statistics Module.
+- WeChat-mini-program-style pull-down tray on the Home screen: the whole page
+  (title bar included) slides down to reveal a grid of plugin-contributed
+  quick actions, with exponential damping and a release threshold. Turning
+  the Quick Actions plugin off removes the pull-down capability entirely.
+- New quick-action contributions with handler-based execution through the
+  public bridge, plus a `New task` shortcut backed by the new `openCompose`
+  host capability.
+
+### Changed
+
+- Plugin bridge API bumped to **2.0.0** (breaking): read surface consolidated
+  and new host-capability intents added (`quickActions()`, `openCompose()`).
+  The app version remains on the v0.x line; the API version follows its own
+  semantic-version track.
+
 ## [0.5.1] - 2026-12-04
 
 ### Fixed

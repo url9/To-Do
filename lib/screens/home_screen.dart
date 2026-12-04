@@ -5,6 +5,8 @@ import 'package:todo/models/plugin.dart';
 import 'package:todo/models/todo.dart';
 import 'package:todo/providers/app_state.dart';
 import 'package:todo/widgets/progress_ring.dart';
+import 'package:todo/widgets/pull_down_tray.dart';
+import 'package:todo/widgets/quick_action_tray.dart';
 import 'package:todo/widgets/section_header.dart';
 
 /// The merged home screen.
@@ -25,6 +27,15 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  /// Bumped after a quick action fires so the pull-down tray collapses.
+  final ValueNotifier<int> _collapseTray = ValueNotifier<int>(0);
+
+  @override
+  void dispose() {
+    _collapseTray.dispose();
+    super.dispose();
+  }
+
   IconData _smartIcon(SmartList list) => switch (list) {
         SmartList.myDay => Icons.wb_sunny_outlined,
         SmartList.important => Icons.star_border,
@@ -59,7 +70,13 @@ class _HomeScreenState extends State<HomeScreen> {
     final now = DateTime.now();
     final dateLabel = '${now.month}/${now.day}';
 
-    return Scaffold(
+    return PullDownTray(
+      enabled: state.enabledQuickActions.isNotEmpty,
+      collapseSignal: _collapseTray,
+      tray: QuickActionTray(
+        onAction: () => _collapseTray.value++,
+      ),
+      child: Scaffold(
       appBar: AppBar(
         title: Text(l10n.appTitle),
         actions: [
@@ -104,6 +121,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
           ],
         ),
+      ),
       ),
     );
   }
