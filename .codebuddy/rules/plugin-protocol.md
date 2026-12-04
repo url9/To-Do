@@ -14,8 +14,12 @@ A plugin is a directory containing:
 - `index.js` — a CommonJS module exporting `describe()` and optional handlers.
 - `README.md` — short usage notes (English).
 
-The core app bundles no plugins. Plugins are distributed separately and
-installed by the user. Never `npm publish` custom functionality.
+Most plugins are distributed separately and installed by the user. The app may
+bundle a small set of **built-in plugins** under `assets/plugins/<id>/` (each a
+normal `package.json` + `index.js`, e.g. `builtin.stats`). Built-ins use the same
+manifest/runtime/API path as installed plugins but are pre-bundled, start
+disabled, are togglable and can never be uninstalled. Never `npm publish`
+custom functionality.
 
 ## Manifest contract
 
@@ -25,6 +29,8 @@ installed by the user. Never `npm publish` custom functionality.
 - `tabs[]` — `{id, title, icon}`; adds a navigation tab rendering the plugin's goals.
 - `goals[]` — `{id, category, weeklyMinutes, title, hint}`.
 - `quickActions[]` — `{id, title, category, estimatedMinutes, presetTitle}`.
+- `homeCards[]` — `{id, handler, icon, title, subtitle}`; a card on the home
+  screen while the plugin is enabled, numbers supplied by `handler`.
 
 Categories are free-form strings chosen by the plugin. Do not hard-code any
 domain-specific category in the core app.
@@ -52,12 +58,14 @@ domain-specific category in the core app.
 Keep the bridge and `AppState.applyIntent` in sync. Read methods: `version`,
 `unassignedListId()`, `inboxListId()`, `allTasks()`, `task(id)`, `allLists()`,
 `list(id)`, `smart(key)`, `myDay()`, `important()`, `planned()`, `tasks()`,
-`tasksInList(id)`, `settings()`, `stats()`. Write methods (enqueue intents):
+`tasksInList(id)`, `settings()`, `stats()`, `sessions()`, `plugins()`,
+`homeCards()`, `todayTasks()`. Write methods (enqueue intents):
 `addTodo`, `updateTodo`, `deleteTodo`, `toggleTodo`, `toggleImportant`,
 `toggleMyDay`, `addStep`, `toggleStep`, `deleteStep`, `addList`, `renameList`,
 `deleteList`, `logMinutes`, `setThemeMode`, `setLocale`,
 `setConfirmBeforeDelete`, `setWeekStartsOnMonday`, `setShowEmptySmartLists`,
-`setNotificationsEnabled`. When adding a host capability to the app, expose a
+`setNotificationsEnabled`, `togglePlugin`, `openSmartList`, `openList`,
+`openTask`, `clearList`. When adding a host capability to the app, expose a
 matching bridge read/write so plugins can use it too. See
 `docs/PLUGIN_PROTOCOL.md` for the full contract.
 

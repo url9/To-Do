@@ -173,5 +173,23 @@
   "showEmptySmartLists": "显示空的智能列表",
   "notificationsEnabled": "任务提醒",
   "allDone": "全部完成",
-  "allDoneHint": "这里已经清空了，享受片刻宁静。"
+  "allDoneHint": "这里已经清空了，享受片刻宁静。",
+  "navHome": "首页",
+  "builtin": "内置",
+  "builtinNoUninstall": "内置插件不可卸载",
+  "contributionCards": "首页卡片",
+  "newGroup": "创建组",
+  "createGroupSoon": "分组功能即将推出",
+  "back": "返回",
+  "searchHint": "搜索任务",
+  "cardFocus": "今日专注",
+  "cardStreak": "连续 {days} 天",
+  "@cardStreak": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "cardLoadFailure": "统计暂不可用"
 }

@@ -1,0 +1,36 @@
+{
+  "name": "todo-stats",
+  "version": "1.0.0",
+  "description": "Built-in daily statistics card for the home screen.",
+  "main": "index.js",
+  "author": "To Do",
+  "todoPlugin": {
+    "id": "builtin.stats",
+    "builtin": true,
+    "displayName": {
+      "en": "Statistics Module",
+      "zh": "统计模块"
+    },
+    "description": {
+      "en": "Shows today's focus and streak on the home screen. Can be turned off, cannot be uninstalled.",
+      "zh": "在首页显示今日专注与连续天数。可关闭，不可卸载。"
+    },
+    "contributes": {
+      "homeCards": [
+        {
+          "id": "daily-stats",
+          "handler": "render",
+          "icon": "auto_graph",
+          "title": {
+            "en": "Hello, today is {date}",
+            "zh": "你好，今天是 {date}"
+          },
+          "subtitle": {
+            "en": "Small steps, every single day.",
+            "zh": "每天一小步，稳步向前。"
+          }
+        }
+      ]
+    }
+  }
+}

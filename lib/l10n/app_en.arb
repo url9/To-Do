@@ -197,5 +197,23 @@
         "type": "int"
       }
     }
-  }
+  },
+  "navHome": "Home",
+  "builtin": "Built-in",
+  "builtinNoUninstall": "Built-in plugins cannot be uninstalled",
+  "contributionCards": "home cards",
+  "newGroup": "New group",
+  "createGroupSoon": "Groups are coming soon",
+  "back": "Back",
+  "searchHint": "Search tasks",
+  "cardFocus": "Today's focus",
+  "cardStreak": "{days} day streak",
+  "@cardStreak": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "cardLoadFailure": "Statistics unavailable"
 }

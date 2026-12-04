@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:todo/models/plugin.dart';
@@ -16,7 +17,40 @@ class PluginManager {
   static const _indexKey = 'todo_plugin_ids';
   static const _prefix = 'todo_plugin_';
 
+  /// Folders under `assets/plugins/` that ship with the app. Each is a normal,
+  /// self-contained plugin (package.json + JS) — only the loader differs, so
+  /// built-ins exercise the exact same manifest/runtime path as installed ones.
+  static const builtinFolders = <String>['stats'];
+
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
+
+  /// Loads built-in plugins from bundled assets. Built-ins are never written
+  /// to the plugin store; [AppState] keeps their enabled flag in app storage.
+  Future<List<PluginRecord>> loadBuiltin() async {
+    final records = <PluginRecord>[];
+    for (final folder in builtinFolders) {
+      try {
+        final manifestRaw = await rootBundle.loadString('assets/plugins/$folder/package.json');
+        final manifest = PluginManifest.fromJson(
+          Map<String, dynamic>.from(jsonDecode(manifestRaw) as Map),
+        );
+        final files = <String, String>{};
+        // Load every .js listed in or implied by the manifest so handlers work.
+        final main = manifest.main;
+        files[main] = await rootBundle.loadString('assets/plugins/$folder/$main');
+        records.add(PluginRecord(
+          manifest: manifest,
+          source: 'builtin',
+          builtin: true,
+          enabled: false,
+          files: files,
+        ));
+      } catch (_) {
+        // A broken bundled plugin must never block startup.
+      }
+    }
+    return records;
+  }
 
   /// Reads all plugins the user has installed.
   Future<List<PluginRecord>> loadInstalled() async {

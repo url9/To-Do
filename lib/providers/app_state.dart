@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:todo/models/plugin.dart';
 import 'package:todo/models/todo.dart';
@@ -12,6 +14,17 @@ import 'package:uuid/uuid.dart';
 /// list). Smart lists are views, not storage: a task added from a smart list
 /// always lands in the unassigned [tasks] bucket with the matching flag.
 enum SmartList { myDay, important, planned, tasks }
+
+/// A navigation request emitted when a plugin (or the host) asks to open a
+/// smart list, a custom list or a task. The shell listens and pushes the
+/// matching page with a right-to-left transition.
+class NavTarget {
+  const NavTarget(this.kind, this.value);
+
+  /// One of: `smart`, `list`, `task`, `home`.
+  final String kind;
+  final String value;
+}
 
 /// Single source of truth for tasks, lists, preferences and plugin state.
 class AppState extends ChangeNotifier {
@@ -45,6 +58,13 @@ class AppState extends ChangeNotifier {
 
   bool _loaded = false;
 
+  /// Navigation requests from plugins, consumed by the app shell.
+  final StreamController<NavTarget> _navController = StreamController<NavTarget>.broadcast();
+  Stream<NavTarget> get navRequests => _navController.stream;
+  void requestNavigation(NavTarget target) {
+    if (!_navController.isClosed) _navController.add(target);
+  }
+
   PluginRuntime? _pluginRuntime;
 
   /// Lazily-created bridge runtime. The host injects the snapshot provider and
@@ -58,6 +78,14 @@ class AppState extends ChangeNotifier {
   List<TodoList> get lists => List.unmodifiable(_lists);
   List<PluginRecord> get plugins => List.unmodifiable(_plugins);
   List<PluginRecord> get enabledPlugins => _plugins.where((p) => p.enabled).toList();
+  List<PluginRecord> get builtinPlugins => _plugins.where((p) => p.builtin).toList();
+
+  /// All home cards contributed by enabled plugins, paired with their owner.
+  List<(PluginRecord, PluginHomeCard)> get enabledHomeCards => <(PluginRecord, PluginHomeCard)>[
+        for (final record in enabledPlugins)
+          for (final card in record.manifest.homeCards) (record, card),
+      ];
+
   ThemeMode get themeMode => _themeMode;
   Locale get locale => _locale;
   bool get loaded => _loaded;
@@ -134,12 +162,15 @@ class AppState extends ChangeNotifier {
     }
 
     List<PluginRecord> installed = const <PluginRecord>[];
+    List<PluginRecord> builtin = const <PluginRecord>[];
     try {
       installed = await _pluginManager.loadInstalled();
+      builtin = await _pluginManager.loadBuiltin();
     } catch (_) {
       // A plugin store failure must not prevent the app from starting.
     }
-    final all = <PluginRecord>[...installed];
+    // Built-ins are always present; user-installed plugins are appended.
+    final all = <PluginRecord>[...builtin, ...installed];
     for (final saved in savedRecords) {
       final index = all.indexWhere((p) => p.manifest.id == saved.manifest.id);
       if (index >= 0) {
@@ -542,6 +573,8 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> uninstallPlugin(PluginRecord record) async {
+    // Built-ins can be toggled off but never removed from the app.
+    if (record.builtin) return;
     await _pluginManager.remove(record);
     _plugins.removeWhere((p) => p.manifest.id == record.manifest.id && p.source == 'installed');
     notifyListeners();
@@ -639,6 +672,25 @@ class AppState extends ChangeNotifier {
         // Logged minutes keyed by '<date>|<category>'; lets plugins compute
         // weekly progress without scanning task history.
         'sessions': Map<String, dynamic>.from(_sessions),
+        // Installed + built-in plugins and their state (incl. togglable built-ins).
+        'plugins': _plugins
+            .map((p) => <String, dynamic>{
+                  'id': p.manifest.id,
+                  'name': p.manifest.name.toJson(),
+                  'enabled': p.enabled,
+                  'builtin': p.builtin,
+                  'source': p.source,
+                })
+            .toList(),
+        // Home cards from enabled plugins, with their owner id for handlers.
+        'homeCards': enabledHomeCards
+            .map((entry) => <String, dynamic>{
+                  ...entry.$2.toJson(),
+                  'pluginId': entry.$1.manifest.id,
+                })
+            .toList(),
+        // Today's tasks (due today or created today), for dashboard plugins.
+        'todayTasks': _todos.where((t) => t.isToday).map((t) => t.toJson()).toList(),
       };
 
   /// Executes a plugin intent against the real state.
@@ -654,7 +706,57 @@ class AppState extends ChangeNotifier {
     if (op == 'addList' || op == 'renameList' || op == 'deleteList') {
       return _applyListIntent(op, args);
     }
+    if (op == 'togglePlugin' ||
+        op == 'openSmartList' ||
+        op == 'openList' ||
+        op == 'openTask' ||
+        op == 'clearList') {
+      return _applyCapabilityIntent(op, args);
+    }
     return _applyTaskIntent(op, args);
+  }
+
+  /// Plugin/task navigation and plugin toggling. These expose host
+  /// capabilities introduced after the bridge was first designed.
+  Future<bool> _applyCapabilityIntent(String op, Map<String, dynamic> args) async {
+    switch (op) {
+      case 'togglePlugin':
+        final id = args['id'] as String?;
+        if (id == null) return false;
+        final index = _plugins.indexWhere((p) => p.manifest.id == id);
+        if (index < 0) return false;
+        final desired = args['enabled'] as bool? ?? !_plugins[index].enabled;
+        _plugins[index] = _plugins[index].copyWith(enabled: desired);
+        notifyListeners();
+        await persist();
+        return true;
+      case 'openSmartList':
+        final key = args['key'] as String?;
+        if (key == null || SmartList.values.every((s) => s.name != key)) return false;
+        requestNavigation(NavTarget('smart', key));
+        return true;
+      case 'openList':
+        final listId = args['listId'] as String?;
+        if (listId == null) return false;
+        requestNavigation(NavTarget('list', listId));
+        return true;
+      case 'openTask':
+        final taskId = args['taskId'] as String?;
+        if (taskId == null) return false;
+        requestNavigation(NavTarget('task', taskId));
+        return true;
+      case 'clearList':
+        final taskId = args['taskId'] as String?;
+        if (taskId == null) return false;
+        final index = _todos.indexWhere((t) => t.id == taskId);
+        if (index < 0) return false;
+        _todos[index] = _todos[index].copyWith(listId: unassignedListId);
+        notifyListeners();
+        await persist();
+        return true;
+      default:
+        return false;
+    }
   }
 
   Future<bool> _applyTaskIntent(String op, Map<String, dynamic> args) async {
@@ -831,6 +933,7 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _pluginRuntime?.dispose();
+    _navController.close();
     super.dispose();
   }
 }

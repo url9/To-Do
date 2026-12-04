@@ -1,9 +1,15 @@
 # Plugin protocol
 
-A plugin is a plain directory with a standard `package.json`. The core app
-ships with no plugins; every plugin is installed by the user. Ready-made
-plugins live in [To-Do-plugins](https://github.com/url9/To-Do-plugins). Plugin files are
-stored in the app's local preferences, so the runtime never touches the
+A plugin is a plain directory with a standard `package.json`. Plugins are
+either installed by the user or **built-in**: the app ships one built-in
+plugin, the **Statistics Module** (`assets/plugins/stats/`). Built-ins follow
+the exact same manifest, runtime and API path as installed plugins — they are
+only different in policy: they are pre-bundled, start disabled, can be toggled
+on/off, and cannot be uninstalled (the uninstall button is disabled). This
+means the app's own features are built with the same public API available to
+any third-party plugin. Ready-made plugins live in
+[To-Do-plugins](https://github.com/url9/To-Do-plugins). Installed plugin files
+are stored in the app's local preferences, so the runtime never touches the
 filesystem path provider.
 
 ## Layout
@@ -66,6 +72,12 @@ Standard npm fields plus a `todoPlugin` section:
 - `contributes.goals` — weekly goals shown in the plugin's tab. `category` is
   a free-form key used to match logged minutes.
 - `contributes.quickActions` — chips on the Today screen that create tasks.
+- `contributes.homeCards` — a card shown on the home screen while the plugin
+  is enabled. Each entry has `id`, `handler`, `icon`, `title` and `subtitle`
+  (both localized). The host renders the shell and calls `handler` through the
+  bridge for the live numbers `{ done, total, progress, streakDays }`; `title`
+  may contain `{date}`, replaced by the host with the current `M/d`. The
+  built-in Statistics Module is exactly such a plugin.
 
 Categories are free-form strings chosen by the plugin; the core app adds no
 domain-specific categories.
@@ -130,6 +142,9 @@ start of the handler call. Within one handler the view is consistent.
 | `settings()` | object | Theme, language and toggles (see below). |
 | `stats()` | object | `streakDays`, `totalTasks`, `openTasks`, `doneTasks`. |
 | `sessions()` | object | Logged minutes keyed by `'<date>|<category>'`. |
+| `plugins()` | array | Installed + built-in plugins: `{ id, name, enabled, builtin, source }`. |
+| `homeCards()` | array | Home cards from enabled plugins, each with its `pluginId`. |
+| `todayTasks()` | Todo[] | Tasks due today or created today. |
 
 Smart lists are views, not storage: a task created from `myDay()` is still
 unassigned and appears in both "My Day" and "Tasks" until tomorrow.
@@ -162,6 +177,11 @@ host applies after the handler returns. Each returns `{ op, ok: true }`.
 | `setWeekStartsOnMonday(bool)` | `setWeekStartsOnMonday` | Set week start. |
 | `setShowEmptySmartLists(bool)` | `setShowEmptySmartLists` | Show/hide empty smart lists. |
 | `setNotificationsEnabled(bool)` | `setNotificationsEnabled` | Toggle task reminders preference. |
+| `togglePlugin(id, enabled?)` | `togglePlugin` | Enable/disable any plugin — including built-ins. `enabled` omitted flips the current state. |
+| `openSmartList(key)` | `openSmartList` | Navigate to a smart list (`myDay`/`important`/`planned`/`tasks`). |
+| `openList(listId)` | `openList` | Navigate to a custom list. |
+| `openTask(taskId)` | `openTask` | Open a task editor. |
+| `clearList(taskId)` | `clearList` | Move a task back to unassigned ("Tasks"). |
 
 Unknown ops, missing required args and failing plugins are ignored by the host.
 A handler's JSON return value is passed back to the caller untouched, so a

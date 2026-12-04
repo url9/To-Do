@@ -129,7 +129,7 @@ class SettingsScreen extends StatelessWidget {
             _Section(title: l10n.about, children: [
               Text(l10n.aboutText, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant, height: 1.5)),
               const SizedBox(height: 12),
-              Text('${l10n.version}: 0.3.1', style: const TextStyle(fontSize: 12)),
+              Text('${l10n.version}: 0.4.0', style: const TextStyle(fontSize: 12)),
               Text('${l10n.repository}: github.com/url9/To-Do', style: const TextStyle(fontSize: 12)),
               const SizedBox(height: 10),
               Text(l10n.ohosPlaceholderHint, style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),

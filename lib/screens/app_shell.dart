@@ -1,16 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:todo/l10n/app_localizations.dart';
 import 'package:todo/models/plugin.dart';
 import 'package:todo/providers/app_state.dart';
+import 'package:todo/screens/home_screen.dart';
 import 'package:todo/screens/plugin_screen.dart';
 import 'package:todo/screens/plugin_tab_screen.dart';
 import 'package:todo/screens/settings_screen.dart';
-import 'package:todo/screens/today_screen.dart';
-import 'package:todo/screens/todo_screen.dart';
+import 'package:todo/screens/task_list_screen.dart';
 
-/// Bottom-navigation shell. The core app has four fixed destinations; enabled
-/// plugins may contribute extra tabs, which are appended dynamically.
+/// Bottom-navigation shell. The core app has three fixed destinations —
+/// Home, Plugins and Settings — plus any tabs contributed by enabled plugins.
+/// The Home tab owns a nested navigator that pushes task lists from the right.
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
 
@@ -20,6 +23,41 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _index = 0;
+  StreamSubscription<NavTarget>? _navSub;
+
+  @override
+  void initState() {
+    super.initState();
+    // Navigation requests (from plugins or the home screen) are handled at the
+    // shell so any tab can push a task page onto the home navigator.
+    _navSub = context.read<AppState>().navRequests.listen(_onNavTarget);
+  }
+
+  @override
+  void dispose() {
+    _navSub?.cancel();
+    super.dispose();
+  }
+
+  void _onNavTarget(NavTarget target) {
+    if (!mounted) return;
+    setState(() => _index = 0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.of(context).push(_pageRoute(TaskListScreen(target: target)));
+    });
+  }
+
+  Route<void> _pageRoute(Widget page) => PageRouteBuilder<void>(
+        pageBuilder: (context, animation, secondaryAnimation) => SlideTransition(
+          position: Tween<Offset>(begin: const Offset(1, 0), end: Offset.zero).animate(
+            CurvedAnimation(parent: animation, curve: Curves.easeOut),
+          ),
+          child: page,
+        ),
+        transitionDuration: const Duration(milliseconds: 260),
+        reverseTransitionDuration: const Duration(milliseconds: 220),
+      );
 
   IconData _pluginIcon(String name) => switch (name) {
         'auto_graph' => Icons.auto_graph,
@@ -44,33 +82,27 @@ class _AppShellState extends State<AppShell> {
     ];
 
     final labels = <String>[
-      l10n.navToday,
-      l10n.navTodos,
+      l10n.navHome,
       l10n.navPlugins,
       l10n.navSettings,
       for (final tab in pluginTabs) tab.title.get(l10n.localeName),
     ];
     final icons = <IconData>[
-      Icons.today,
-      Icons.checklist,
+      Icons.home_outlined,
       Icons.extension,
       Icons.settings,
       for (final tab in pluginTabs) _pluginIcon(tab.icon),
     ];
     final pages = <Widget>[
-      const TodayScreen(),
-      const TodoScreen(),
+      const HomeScreen(),
       const PluginScreen(),
       const SettingsScreen(),
       for (final tab in pluginTabs) PluginTabScreen(tab: tab),
     ];
 
-    // Clamp the selected index when plugins change and tabs disappear.
     final selected = _index.clamp(0, pages.length - 1);
 
     return Scaffold(
-      // Pages own their own AppBar; keep the body free of a second top inset
-      // and let the bottom SafeArea cover the system gesture bar.
       body: SafeArea(
         top: false,
         left: false,

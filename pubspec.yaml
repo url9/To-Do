@@ -1,7 +1,7 @@
 name: todo
 description: "To Do - a monochrome, plugin-powered general todo app."
 publish_to: "none"
-version: 0.3.1+7
+version: 0.4.0+8
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -32,3 +32,5 @@ flutter:
   assets:
     - assets/js/node-shim.js
     - assets/js/todo-bridge.js
+    - assets/plugins/stats/package.json
+    - assets/plugins/stats/index.js

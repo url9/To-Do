@@ -505,4 +505,39 @@ class AppLocalizationsEn extends AppLocalizations {
   String stepProgress(int done, int total) {
     return '$done/$total steps';
   }
+
+  @override
+  String get navHome => 'Home';
+
+  @override
+  String get builtin => 'Built-in';
+
+  @override
+  String get builtinNoUninstall => 'Built-in plugins cannot be uninstalled';
+
+  @override
+  String get contributionCards => 'home cards';
+
+  @override
+  String get newGroup => 'New group';
+
+  @override
+  String get createGroupSoon => 'Groups are coming soon';
+
+  @override
+  String get back => 'Back';
+
+  @override
+  String get searchHint => 'Search tasks';
+
+  @override
+  String get cardFocus => 'Today\'s focus';
+
+  @override
+  String cardStreak(int days) {
+    return '$days day streak';
+  }
+
+  @override
+  String get cardLoadFailure => 'Statistics unavailable';
 }

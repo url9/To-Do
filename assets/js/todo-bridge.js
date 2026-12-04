@@ -73,6 +73,9 @@
     settings: function () { return clone(snapshot().settings || {}); },
     stats: function () { return clone(snapshot().stats || {}); },
     sessions: function () { return clone(snapshot().sessions || {}); },
+    plugins: function () { return clone(snapshot().plugins || []); },
+    homeCards: function () { return clone(snapshot().homeCards || []); },
+    todayTasks: function () { return clone(snapshot().todayTasks || []); },
 
     // ---- Write API (record intents) --------------------------------------
     addTodo: function (spec) { return intent('addTodo', spec); },
@@ -102,7 +105,19 @@
     setConfirmBeforeDelete: function (value) { return intent('setConfirmBeforeDelete', { value: value }); },
     setWeekStartsOnMonday: function (value) { return intent('setWeekStartsOnMonday', { value: value }); },
     setShowEmptySmartLists: function (value) { return intent('setShowEmptySmartLists', { value: value }); },
-    setNotificationsEnabled: function (value) { return intent('setNotificationsEnabled', { value: value }); }
+    setNotificationsEnabled: function (value) { return intent('setNotificationsEnabled', { value: value }); },
+
+    // ---- Host capability intents -----------------------------------------
+    // Toggle any plugin (including built-ins such as the statistics module).
+    togglePlugin: function (id, enabled) {
+      return intent('togglePlugin', { id: id, enabled: enabled });
+    },
+    // Navigation: open a smart list, a custom list or a task editor.
+    openSmartList: function (key) { return intent('openSmartList', { key: key }); },
+    openList: function (listId) { return intent('openList', { listId: listId }); },
+    openTask: function (taskId) { return intent('openTask', { taskId: taskId }); },
+    // Clear an "unassigned" task back to the Tasks smart list.
+    clearList: function (taskId) { return intent('clearList', { taskId: taskId }); }
   };
 
   global.TodoBridge = api;

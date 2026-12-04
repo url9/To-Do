@@ -497,4 +497,39 @@ class AppLocalizationsZh extends AppLocalizations {
   String stepProgress(int done, int total) {
     return '$done/$total 步骤';
   }
+
+  @override
+  String get navHome => '首页';
+
+  @override
+  String get builtin => '内置';
+
+  @override
+  String get builtinNoUninstall => '内置插件不可卸载';
+
+  @override
+  String get contributionCards => '首页卡片';
+
+  @override
+  String get newGroup => '创建组';
+
+  @override
+  String get createGroupSoon => '分组功能即将推出';
+
+  @override
+  String get back => '返回';
+
+  @override
+  String get searchHint => '搜索任务';
+
+  @override
+  String get cardFocus => '今日专注';
+
+  @override
+  String cardStreak(int days) {
+    return '连续 $days 天';
+  }
+
+  @override
+  String get cardLoadFailure => '统计暂不可用';
 }

@@ -5,6 +5,31 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-04
+
+### Added
+
+- Unified Home tab: Today and Todos are merged into one "Home" destination.
+  Tapping a smart list or custom list pushes a task page that slides in from
+  the right and covers Home; a back arrow returns. The add FAB opens a menu
+  with "New list" and a "New group" placeholder.
+- Built-in plugin support: bundled plugins live in their own folder
+  (`assets/plugins/<id>/`) and follow the exact same manifest/runtime path as
+  installed plugins. They start disabled, can be toggled, and cannot be
+  uninstalled (the uninstall button is disabled).
+- Statistics Module (built-in `builtin.stats`): a home card showing today's
+  focus ring (`done / total`), a streak and a localized greeting. It appears
+  between the title and the list navigator only while enabled; disabled by
+  default.
+- `contributes.homeCards` contribution point: any plugin can render a home card
+  by declaring localized title/subtitle and a handler supplying the numbers.
+
+### Changed
+
+- Plugin host API extended so every new capability is available to plugins:
+  read `plugins()`, `homeCards()`, `todayTasks()`; write intents `togglePlugin`,
+  `openSmartList`, `openList`, `openTask`, `clearList`.
+
 ## [0.3.1] - 2026-12-04
 
 ### Added

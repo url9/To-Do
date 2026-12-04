@@ -1057,6 +1057,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{done}/{total} steps'**
   String stepProgress(int done, int total);
+
+  /// No description provided for @navHome.
+  ///
+  /// In en, this message translates to:
+  /// **'Home'**
+  String get navHome;
+
+  /// No description provided for @builtin.
+  ///
+  /// In en, this message translates to:
+  /// **'Built-in'**
+  String get builtin;
+
+  /// No description provided for @builtinNoUninstall.
+  ///
+  /// In en, this message translates to:
+  /// **'Built-in plugins cannot be uninstalled'**
+  String get builtinNoUninstall;
+
+  /// No description provided for @contributionCards.
+  ///
+  /// In en, this message translates to:
+  /// **'home cards'**
+  String get contributionCards;
+
+  /// No description provided for @newGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'New group'**
+  String get newGroup;
+
+  /// No description provided for @createGroupSoon.
+  ///
+  /// In en, this message translates to:
+  /// **'Groups are coming soon'**
+  String get createGroupSoon;
+
+  /// No description provided for @back.
+  ///
+  /// In en, this message translates to:
+  /// **'Back'**
+  String get back;
+
+  /// No description provided for @searchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search tasks'**
+  String get searchHint;
+
+  /// No description provided for @cardFocus.
+  ///
+  /// In en, this message translates to:
+  /// **'Today\'s focus'**
+  String get cardFocus;
+
+  /// No description provided for @cardStreak.
+  ///
+  /// In en, this message translates to:
+  /// **'{days} day streak'**
+  String cardStreak(int days);
+
+  /// No description provided for @cardLoadFailure.
+  ///
+  /// In en, this message translates to:
+  /// **'Statistics unavailable'**
+  String get cardLoadFailure;
 }
 
 class _AppLocalizationsDelegate

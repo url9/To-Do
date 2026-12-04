@@ -84,6 +84,43 @@ class PluginGoal {
       };
 }
 
+/// A card a plugin contributes to the home screen above the list navigator.
+///
+/// The plugin declares static copy ([title]/[subtitle]) and a JS [handler].
+/// When the plugin is enabled the host renders the card and calls [handler]
+/// through the bridge to obtain its live numbers.
+class PluginHomeCard {
+  const PluginHomeCard({
+    required this.id,
+    required this.title,
+    required this.subtitle,
+    required this.handler,
+    this.icon = 'auto_graph',
+  });
+
+  final String id;
+  final LocalizedText title;
+  final LocalizedText subtitle;
+  final String handler;
+  final String icon;
+
+  factory PluginHomeCard.fromJson(Map<String, dynamic> json) => PluginHomeCard(
+        id: json['id'] as String? ?? '',
+        title: LocalizedText.fromJson(json['title']),
+        subtitle: LocalizedText.fromJson(json['subtitle']),
+        handler: json['handler'] as String? ?? 'render',
+        icon: json['icon'] as String? ?? 'auto_graph',
+      );
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'title': title.toJson(),
+        'subtitle': subtitle.toJson(),
+        'handler': handler,
+        'icon': icon,
+      };
+}
+
 /// A quick action contributed by a plugin, exposed on the Today screen.
 class PluginAction {
   const PluginAction({
@@ -130,6 +167,7 @@ class PluginManifest {
     this.goals = const <PluginGoal>[],
     this.actions = const <PluginAction>[],
     this.tabs = const <PluginTab>[],
+    this.homeCards = const <PluginHomeCard>[],
   });
 
   final String id;
@@ -142,6 +180,7 @@ class PluginManifest {
   final List<PluginGoal> goals;
   final List<PluginAction> actions;
   final List<PluginTab> tabs;
+  final List<PluginHomeCard> homeCards;
 
   factory PluginManifest.fromJson(Map<String, dynamic> json) {
     final plugin = Map<String, dynamic>.from(json['todoPlugin'] as Map? ?? const <String, dynamic>{});
@@ -169,6 +208,10 @@ class PluginManifest {
           .whereType<Map>()
           .map((e) => PluginTab.fromJson(Map<String, dynamic>.from(e), id))
           .toList(),
+      homeCards: (contributions['homeCards'] as List? ?? const <dynamic>[])
+          .whereType<Map>()
+          .map((e) => PluginHomeCard.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
     );
   }
 
@@ -186,6 +229,7 @@ class PluginManifest {
             'goals': goals.map((g) => g.toJson()).toList(),
             'quickActions': actions.map((a) => a.toJson()).toList(),
             'tabs': tabs.map((t) => t.toJson()).toList(),
+            'homeCards': homeCards.map((c) => c.toJson()).toList(),
           },
         },
       };
@@ -199,6 +243,7 @@ class PluginRecord {
     this.path = '',
     this.enabled = true,
     this.files = const <String, String>{},
+    this.builtin = false,
   });
 
   final PluginManifest manifest;
@@ -207,8 +252,19 @@ class PluginRecord {
   final bool enabled;
   final Map<String, String> files;
 
-  PluginRecord copyWith({bool? enabled}) =>
-      PluginRecord(manifest: manifest, source: source, path: path, enabled: enabled ?? this.enabled, files: files);
+  /// Built-in plugins ship with the app, are togglable but cannot be
+  /// uninstalled. They follow the exact same manifest/runtime path as any
+  /// other plugin — only the removal and default-enabled policy differ.
+  final bool builtin;
+
+  PluginRecord copyWith({bool? enabled, bool? builtin}) => PluginRecord(
+        manifest: manifest,
+        source: source,
+        path: path,
+        enabled: enabled ?? this.enabled,
+        files: files,
+        builtin: builtin ?? this.builtin,
+      );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'manifest': manifest.toJson(),
@@ -216,6 +272,7 @@ class PluginRecord {
         'path': path,
         'enabled': enabled,
         'files': files,
+        'builtin': builtin,
       };
 
   factory PluginRecord.fromJson(Map<String, dynamic> json) => PluginRecord(
@@ -224,5 +281,6 @@ class PluginRecord {
         path: json['path'] as String? ?? '',
         enabled: json['enabled'] as bool? ?? true,
         files: Map<String, String>.from(json['files'] as Map? ?? const <String, String>{}),
+        builtin: json['builtin'] as bool? ?? false,
       );
 }

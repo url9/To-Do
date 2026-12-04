@@ -68,7 +68,12 @@ class _PluginScreenState extends State<PluginScreen> with SingleTickerProviderSt
             record: record,
             locale: l10n.localeName,
             onToggle: () => state.togglePlugin(record.manifest.id),
-            onUninstall: record.source == 'installed' ? () => state.uninstallPlugin(record) : null,
+            // Built-ins can be toggled but never uninstalled; the button is
+            // rendered disabled (grey) for them.
+            onUninstall: !record.builtin && record.source == 'installed'
+                ? () => state.uninstallPlugin(record)
+                : null,
+            builtin: record.builtin,
           ),
         ),
       ],
@@ -157,12 +162,14 @@ class _PluginCard extends StatelessWidget {
     required this.locale,
     required this.onToggle,
     required this.onUninstall,
+    this.builtin = false,
   });
 
   final PluginRecord record;
   final String locale;
   final VoidCallback onToggle;
   final VoidCallback? onUninstall;
+  final bool builtin;
 
   @override
   Widget build(BuildContext context) {
@@ -196,22 +203,33 @@ class _PluginCard extends StatelessWidget {
             spacing: 8,
             children: [
               _tag('${l10n.pluginVersion} ${manifest.version}'),
+              if (builtin) _tag(l10n.builtin),
               _tag('${manifest.goals.length} ${l10n.contributionGoals}'),
               _tag('${manifest.actions.length} ${l10n.contributionActions}'),
+              _tag('${manifest.homeCards.length} ${l10n.contributionCards}'),
               _tag(record.source),
             ],
           ),
-          if (onUninstall != null) ...[
-            const SizedBox(height: 10),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: onUninstall,
-                icon: const Icon(Icons.delete_outline, size: 16),
-                label: Text(l10n.uninstall),
-              ),
-            ),
-          ],
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.centerRight,
+            child: builtin
+                ? Tooltip(
+                    message: l10n.builtinNoUninstall,
+                    child: TextButton.icon(
+                      onPressed: null, // greyed-out uninstall for built-ins
+                      icon: const Icon(Icons.delete_outline, size: 16),
+                      label: Text(l10n.uninstall),
+                    ),
+                  )
+                : (onUninstall != null
+                    ? TextButton.icon(
+                        onPressed: onUninstall,
+                        icon: const Icon(Icons.delete_outline, size: 16),
+                        label: Text(l10n.uninstall),
+                      )
+                    : const SizedBox.shrink()),
+          ),
         ],
       ),
     );
