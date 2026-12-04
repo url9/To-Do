@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:todo/l10n/app_localizations.dart';
+import 'package:todo/models/plugin.dart';
 import 'package:todo/providers/app_state.dart';
 import 'package:todo/services/plugin_manager.dart';
 import 'package:todo/services/storage_service.dart';
@@ -50,6 +51,47 @@ void main() {
       expect(state.enabledQuickActions, isEmpty, reason: 'disabled -> no actions -> no pull-down');
       await state.togglePlugin('builtin.quickActions');
       expect(state.enabledQuickActions.isNotEmpty, isTrue);
+    });
+
+    test('built-in plugin version is 1.0.0 (not the API version)', () {
+      final qa = state.plugins.firstWhere((p) => p.manifest.id == 'builtin.quickActions');
+      expect(qa.manifest.version, '1.0.0');
+      final stats = state.plugins.firstWhere((p) => p.manifest.id == 'builtin.stats');
+      expect(stats.manifest.version, '1.0.0');
+    });
+
+    test('pull-down gate follows the built-in plugin alone, not other plugins\' actions', () async {
+      expect(state.quickActionsTrayEnabled, isTrue);
+      // Simulate another enabled plugin contributing quick actions, as a
+      // third-party plugin (e.g. a habit plan) does in the wild.
+      final extra = PluginRecord(
+        manifest: PluginManifest(
+          id: 'thirdparty.habits',
+          name: const LocalizedText(en: 'Habits', zh: '习惯'),
+          version: '3.0.0',
+          description: const LocalizedText(en: '', zh: ''),
+          main: 'index.js',
+          author: 'third-party',
+          actions: [
+            PluginAction(
+              id: 'stretch',
+              title: const LocalizedText(en: 'Stretch', zh: '拉伸'),
+              category: 'general',
+              estimatedMinutes: 15,
+            ),
+          ],
+        ),
+        source: 'installed',
+        files: const <String, String>{},
+      );
+      await state.installPlugin(extra);
+      await state.togglePlugin('builtin.quickActions');
+      // Other plugins still contribute actions, but the capability is owned
+      // by the built-in switch: turning it off must disable pull-down.
+      expect(state.enabledQuickActions.isNotEmpty, isTrue, reason: 'third-party actions still present');
+      expect(state.quickActionsTrayEnabled, isFalse, reason: 'gate is off despite other actions');
+      await state.togglePlugin('builtin.quickActions');
+      expect(state.quickActionsTrayEnabled, isTrue);
     });
 
     test('statistics stays off by default (independent default policy)', () {
@@ -120,6 +162,17 @@ void main() {
       expect(PullDownTray.shouldExpand(max * 0.44, max, t), isFalse);
       expect(PullDownTray.shouldExpand(max * 0.45, max, t), isTrue);
       expect(PullDownTray.shouldExpand(max * 0.9, max, t), isTrue);
+    });
+
+    test('expanded tray collapses on a real upward swipe, not a jitter', () {
+      // Fully expanded: a decisive upward swipe closes it.
+      expect(PullDownTray.shouldCollapse(1.0, -60), isTrue);
+      // Small jitter while tapping an action keeps it expanded.
+      expect(PullDownTray.shouldCollapse(1.0, -12), isFalse);
+      // Downward dragging never collapses.
+      expect(PullDownTray.shouldCollapse(1.0, 40), isFalse);
+      // Not expanded yet: swiping up does nothing special.
+      expect(PullDownTray.shouldCollapse(0.5, -200), isFalse);
     });
   });
 

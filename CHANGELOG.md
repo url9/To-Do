@@ -5,6 +5,19 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.1] - 2026-12-04
+
+### Fixed
+
+- Pull-down is now owned solely by the built-in Quick Actions plugin switch:
+  turning it off disables the capability even when other installed plugins
+  still contribute quick actions.
+- The revealed panel is now full-screen (mini-program style) and can be
+  swiped up to dismiss and bring the page back, with damping and a release
+  threshold retained.
+- Built-in plugin versions are normalized to `1.0.0` (the `2.0.0` API version
+  is a separate semantic-version track, not a plugin version).
+
 ## [0.6.0] - 2026-12-04
 
 ### Added

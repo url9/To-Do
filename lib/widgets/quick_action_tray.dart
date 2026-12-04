@@ -64,7 +64,6 @@ class QuickActionTray extends StatelessWidget {
       child: Container(
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest,
-        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(24)),
       ),
       padding: EdgeInsets.only(
         left: 20,

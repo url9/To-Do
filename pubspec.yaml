@@ -1,7 +1,7 @@
 name: todo
 description: "To Do - a monochrome, plugin-powered general todo app."
 publish_to: "none"
-version: 0.6.0+11
+version: 0.6.1+12
 
 environment:
   sdk: ">=3.4.0 <4.0.0"

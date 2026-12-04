@@ -94,6 +94,17 @@ class AppState extends ChangeNotifier {
           for (final action in record.manifest.actions) (record, action),
       ];
 
+  /// The single switch that owns the whole pull-down capability: the built-in
+  /// Quick Actions plugin. Third-party action contributions must NOT keep the
+  /// tray alive once this plugin is turned off — otherwise disabling it would
+  /// appear to do nothing whenever another plugin also contributes actions.
+  bool get quickActionsTrayEnabled {
+    for (final record in _plugins) {
+      if (record.manifest.id == 'builtin.quickActions') return record.enabled;
+    }
+    return false;
+  }
+
   ThemeMode get themeMode => _themeMode;
   Locale get locale => _locale;
   bool get loaded => _loaded;

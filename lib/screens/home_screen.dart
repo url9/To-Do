@@ -71,7 +71,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final dateLabel = '${now.month}/${now.day}';
 
     return PullDownTray(
-      enabled: state.enabledQuickActions.isNotEmpty,
+      enabled: state.quickActionsTrayEnabled,
+      fillScreen: true,
       collapseSignal: _collapseTray,
       tray: QuickActionTray(
         onAction: () => _collapseTray.value++,
