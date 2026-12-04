@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.3] - 2026-12-04
+
+### Fixed
+
+- The About screen no longer shows a hard-coded version; it now reads the
+  actual app version from build metadata via `package_info_plus`, so the
+  displayed version always stays in sync with the packaged app.
+
 ## [0.6.2] - 2026-12-04
 
 ### Changed

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 import 'package:todo/l10n/app_localizations.dart';
 import 'package:todo/providers/app_state.dart';
@@ -129,7 +130,7 @@ class SettingsScreen extends StatelessWidget {
             _Section(title: l10n.about, children: [
               Text(l10n.aboutText, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant, height: 1.5)),
               const SizedBox(height: 12),
-              Text('${l10n.version}: 0.4.0', style: const TextStyle(fontSize: 12)),
+              const _VersionText(),
               Text('${l10n.repository}: github.com/url9/To-Do', style: const TextStyle(fontSize: 12)),
               const SizedBox(height: 10),
               Text(l10n.ohosPlaceholderHint, style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
@@ -137,6 +138,26 @@ class SettingsScreen extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Reads the version from the APK/build metadata instead of hard-coding it.
+class _VersionText extends StatelessWidget {
+  const _VersionText();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return FutureBuilder<PackageInfo>(
+      future: PackageInfo.fromPlatform(),
+      builder: (context, snapshot) {
+        final version = snapshot.data?.version ?? '';
+        return Text(
+          version.isEmpty ? l10n.version : '${l10n.version}: $version',
+          style: const TextStyle(fontSize: 12),
+        );
+      },
     );
   }
 }
