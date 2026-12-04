@@ -559,5 +559,76 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get timelineTitle => '今日时间线';
+
+  @override
+  String get timelineEmpty => '今天还没有时间记录';
+
+  @override
+  String get calendarTitle => '成就日历';
+
+  @override
+  String achievedSummary(int achieved, int tracked) {
+    return '达成 $achieved/$tracked 天';
+  }
+
+  @override
+  String get logSpan => '记录一段时间';
+
+  @override
+  String get spanStart => '开始时间';
+
+  @override
+  String get spanEnd => '结束时间';
+
+  @override
+  String get spanNote => '在做什么（可选）';
+
+  @override
+  String get spanEndBeforeStart => '结束时间需要晚于开始时间';
+
+  @override
+  String get spanSaved => '已记录';
+
+  @override
+  String get deleteSpan => '删除这条记录';
+
+  @override
+  String get monthJanuary => '1月';
+
+  @override
+  String get monthFebruary => '2月';
+
+  @override
+  String get monthMarch => '3月';
+
+  @override
+  String get monthApril => '4月';
+
+  @override
+  String get monthMay => '5月';
+
+  @override
+  String get monthJune => '6月';
+
+  @override
+  String get monthJuly => '7月';
+
+  @override
+  String get monthAugust => '8月';
+
+  @override
+  String get monthSeptember => '9月';
+
+  @override
+  String get monthOctober => '10月';
+
+  @override
+  String get monthNovember => '11月';
+
+  @override
+  String get monthDecember => '12月';
+
+  @override
   String get noQuickActions => '暂无快捷操作';
 }

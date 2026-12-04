@@ -47,6 +47,10 @@ class AppState extends ChangeNotifier {
   List<TodoList> _lists = <TodoList>[];
   List<PluginRecord> _plugins = <PluginRecord>[];
   Map<String, int> _sessions = <String, int>{};
+
+  /// Time-span log: what was done between which hours, one entry per span.
+  /// Entries: { id, date, category, startAt, endAt, minutes, note, todoId? }.
+  List<Map<String, dynamic>> _sessionLog = <Map<String, dynamic>>[];
   ThemeMode _themeMode = ThemeMode.system;
   Locale _locale = const Locale('zh');
 
@@ -148,6 +152,10 @@ class AppState extends ChangeNotifier {
             .toList();
         _sessions = Map<String, dynamic>.from(data['sessions'] as Map? ?? const <String, dynamic>{})
             .map((key, value) => MapEntry(key, (value as num?)?.toInt() ?? 0));
+        _sessionLog = (data['sessionLog'] as List? ?? const <dynamic>[])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
         _themeMode = _decodeTheme(data['themeMode'] as String?);
         final language = data['language'] as String? ?? 'zh';
         _locale = Locale(language);
@@ -212,6 +220,7 @@ class AppState extends ChangeNotifier {
       'todos': _todos.map((t) => t.toJson()).toList(),
       'lists': _lists.map((l) => l.toJson()).toList(),
       'sessions': _sessions,
+      'sessionLog': _sessionLog,
       'themeMode': switch (_themeMode) {
         ThemeMode.light => 'light',
         ThemeMode.dark => 'dark',
@@ -532,6 +541,84 @@ class AppState extends ChangeNotifier {
     await persist();
   }
 
+  /// Records a time span (what was done between which hours) into the
+  /// session log and adds its minutes to the weekly aggregates. Same-day
+  /// spans only: overnight work must be recorded as two entries.
+  Future<Map<String, dynamic>?> logSession({
+    required String category,
+    required String startAt,
+    required String endAt,
+    String date = '',
+    String note = '',
+    String? todoId,
+  }) async {
+    final day = date.isNotEmpty ? date : _dateKey(DateTime.now());
+    final start = _parseTime(startAt);
+    final end = _parseTime(endAt);
+    if (start == null || end == null) return null;
+    if (!end.isAfter(start)) return null;
+    final minutes = end.difference(start).inMinutes;
+    if (minutes <= 0 || minutes > 24 * 60) return null;
+
+    final entry = <String, dynamic>{
+      'id': _uuid.v4(),
+      'date': day,
+      'category': category,
+      'startAt': startAt,
+      'endAt': endAt,
+      'minutes': minutes,
+      'note': note,
+      if (todoId != null) 'todoId': todoId,
+    };
+    _sessionLog = [..._sessionLog, entry];
+    final key = '$day|$category';
+    _sessions[key] = (_sessions[key] ?? 0) + minutes;
+    if (todoId != null) {
+      final index = _todos.indexWhere((t) => t.id == todoId);
+      if (index >= 0) {
+        final todo = _todos[index];
+        _todos[index] = todo.copyWith(loggedMinutes: todo.loggedMinutes + minutes);
+      }
+    }
+    notifyListeners();
+    await persist();
+    return entry;
+  }
+
+  /// Removes a session-log entry and reverses its minute contributions.
+  Future<bool> deleteSessionLog(String id) async {
+    final index = _sessionLog.indexWhere((e) => e['id'] == id);
+    if (index < 0) return false;
+    final entry = _sessionLog[index];
+    final minutes = (entry['minutes'] as num?)?.toInt() ?? 0;
+    final key = '${entry['date']}|${entry['category']}';
+    if (_sessions.containsKey(key)) {
+      _sessions[key] = (_sessions[key] ?? 0) - minutes;
+      if (_sessions[key]! <= 0) _sessions.remove(key);
+    }
+    final todoId = entry['todoId'] as String?;
+    if (todoId != null) {
+      final tIndex = _todos.indexWhere((t) => t.id == todoId);
+      if (tIndex >= 0) {
+        final todo = _todos[tIndex];
+        final remaining = todo.loggedMinutes - minutes;
+        _todos[tIndex] = todo.copyWith(loggedMinutes: remaining > 0 ? remaining : 0);
+      }
+    }
+    _sessionLog = [..._sessionLog]..removeAt(index);
+    notifyListeners();
+    await persist();
+    return true;
+  }
+
+  /// Parses 'HH:MM' into today's DateTime, or null when malformed.
+  DateTime? _parseTime(String value) {
+    final match = RegExp(r'^([01]\d|2[0-3]):([0-5]\d)$').firstMatch(value.trim());
+    if (match == null) return null;
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day, int.parse(match.group(1)!), int.parse(match.group(2)!));
+  }
+
   String _dateKey(DateTime date) =>
       '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
@@ -691,6 +778,8 @@ class AppState extends ChangeNotifier {
         // Logged minutes keyed by '<date>|<category>'; lets plugins compute
         // weekly progress without scanning task history.
         'sessions': Map<String, dynamic>.from(_sessions),
+        // Time-span entries (what was done between which hours), newest last.
+        'sessionLog': [for (final e in _sessionLog) Map<String, dynamic>.from(e)],
         // Installed + built-in plugins and their state (incl. togglable built-ins).
         'plugins': _plugins
             .map((p) => <String, dynamic>{
@@ -727,6 +816,9 @@ class AppState extends ChangeNotifier {
   /// ignored so one bad plugin can never corrupt state or crash the host.
   /// Returns true when a known operation was applied.
   Future<bool> applyIntent(String op, Map<String, dynamic> args) async {
+    if (op == 'logSession' || op == 'deleteSessionLog') {
+      return _applySessionIntent(op, args);
+    }
     if (op.startsWith('set') || op == 'logMinutes') {
       return _applySettingsIntent(op, args);
     }
@@ -892,6 +984,35 @@ class AppState extends ChangeNotifier {
         return false;
     }
     return true;
+  }
+
+  /// Session-log intents (API 2.1): record a time span / remove one.
+  Future<bool> _applySessionIntent(String op, Map<String, dynamic> args) async {
+    switch (op) {
+      case 'logSession':
+        final category = args['category'] as String?;
+        final startAt = args['startAt'] as String?;
+        final endAt = args['endAt'] as String?;
+        if (category == null || category.trim().isEmpty) return false;
+        if (startAt == null || endAt == null) return false;
+        final date = args['date'] as String? ?? '';
+        if (date.isNotEmpty && !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date)) return false;
+        final entry = await logSession(
+          category: category.trim(),
+          startAt: startAt,
+          endAt: endAt,
+          date: date,
+          note: args['note'] as String? ?? '',
+          todoId: args['todoId'] as String?,
+        );
+        return entry != null;
+      case 'deleteSessionLog':
+        final id = args['id'] as String?;
+        if (id == null) return false;
+        return deleteSessionLog(id);
+      default:
+        return false;
+    }
   }
 
   Future<bool> _applyListIntent(String op, Map<String, dynamic> args) async {

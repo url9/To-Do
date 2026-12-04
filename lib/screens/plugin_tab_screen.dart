@@ -12,8 +12,10 @@ import 'package:todo/widgets/todo_editor_sheet.dart';
 /// Two rendering paths:
 ///  - when the plugin contributes `tab.handler`, the tab shows live content:
 ///    a compact two-column goal grid (minutes, task completion, a 7-day
-///    activity strip and a streak badge) plus a kanban board of the plugin's
-///    tasks. All numbers come from the plugin handler through the bridge.
+///    activity strip and a streak badge), today's time-line (what was done
+///    between which hours, add/delete supported through the plugin's span
+///    handlers) and an achievement month calendar. All numbers come from the
+///    plugin handler through the bridge.
 ///  - otherwise the tab falls back to the manifest goals rendered as
 ///    full-width cards, exactly like earlier versions.
 class PluginTabScreen extends StatelessWidget {
@@ -44,10 +46,10 @@ class PluginTabScreen extends StatelessWidget {
                 style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.8)),
             const SizedBox(height: 8),
             Text(l10n.pluginTabIntro,
-                style: TextStyle(fontSize: 13, color: scheme(context).onSurfaceVariant, height: 1.5)),
+                style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant, height: 1.5)),
             const SizedBox(height: 18),
             if (goals.isEmpty)
-              _emptyGoals(l10n, scheme(context))
+              _emptyGoals(l10n, Theme.of(context).colorScheme)
             else if (plugin.isNotEmpty && plugin.first.manifest.tabHandler != null)
               _TabContent(record: plugin.first, handler: plugin.first.manifest.tabHandler!, goals: goals)
             else ...[
@@ -68,8 +70,6 @@ class PluginTabScreen extends StatelessWidget {
     );
   }
 
-  ColorScheme scheme(BuildContext context) => Theme.of(context).colorScheme;
-
   Widget _emptyGoals(AppLocalizations l10n, ColorScheme scheme) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 32),
@@ -87,8 +87,9 @@ class PluginTabScreen extends StatelessWidget {
   }
 }
 
-/// Live tab content: goal grid + board, all numbers from the plugin handler.
-class _TabContent extends StatelessWidget {
+/// Live tab content: goal grid + timeline + achievement calendar.
+/// The month selector re-invokes the handler with a `{month: 'YYYY-MM'}` payload.
+class _TabContent extends StatefulWidget {
   const _TabContent({required this.record, required this.handler, required this.goals});
 
   final PluginRecord record;
@@ -96,12 +97,53 @@ class _TabContent extends StatelessWidget {
   final List<PluginGoal> goals;
 
   @override
+  State<_TabContent> createState() => _TabContentState();
+}
+
+class _TabContentState extends State<_TabContent> {
+  DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
+  int _reloadToken = 0;
+
+  void _bump() => setState(() => _reloadToken++);
+
+  PluginGoal _goalFor(Map<String, dynamic> row, AppLocalizations l10n) {
+    final id = row['id'] as String? ?? '';
+    for (final goal in widget.goals) {
+      if (goal.id == id) return goal;
+    }
+    return PluginGoal(
+      id: id,
+      category: row['category'] as String? ?? 'general',
+      weeklyMinutes: 0,
+      title: LocalizedText(en: id, zh: id),
+      hint: const LocalizedText(en: '', zh: ''),
+    );
+  }
+
+  String _monthKey() =>
+      '${_month.year.toString().padLeft(4, '0')}-${_month.month.toString().padLeft(2, '0')}';
+
+  String _monthLabel(AppLocalizations l10n) {
+    final names = <String>[
+      l10n.monthJanuary, l10n.monthFebruary, l10n.monthMarch, l10n.monthApril,
+      l10n.monthMay, l10n.monthJune, l10n.monthJuly, l10n.monthAugust,
+      l10n.monthSeptember, l10n.monthOctober, l10n.monthNovember, l10n.monthDecember,
+    ];
+    final name = names[_month.month - 1];
+    return l10n.localeName.toLowerCase().startsWith('zh')
+        ? '${_month.year}年$name'
+        : '$name ${_month.year}';
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final state = context.read<AppState>();
 
     return FutureBuilder(
-      future: state.invokePlugin(record.manifest.id, handler),
+      key: ValueKey('${_monthKey()}-$_reloadToken'),
+      future: state.invokePlugin(
+          widget.record.manifest.id, widget.handler, <String, dynamic>{'month': _monthKey()}),
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
           return const Padding(
@@ -117,12 +159,18 @@ class _TabContent extends StatelessWidget {
         final board = data['board'] is Map
             ? Map<String, dynamic>.from(data['board'] as Map)
             : null;
+        final timeline = data['timeline'] is Map
+            ? Map<String, dynamic>.from(data['timeline'] as Map)
+            : null;
+        final calendar = data['calendar'] is Map
+            ? Map<String, dynamic>.from(data['calendar'] as Map)
+            : null;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (goalRows.isNotEmpty) ...[
-              SectionHeader(title: l10n.weeklyGoal),
+            SectionHeader(title: l10n.weeklyGoal),
+            if (goalRows.isNotEmpty)
               GridView.count(
                 crossAxisCount: 2,
                 shrinkWrap: true,
@@ -134,11 +182,8 @@ class _TabContent extends StatelessWidget {
                   for (final row in goalRows)
                     _GoalTile(row: row, manifestGoal: _goalFor(row, l10n)),
                 ],
-              ),
-            ] else ...[
-              SectionHeader(title: l10n.weeklyGoal),
-              // Handler returned no goal rows: render manifest goals as tiles
-              // so the compact layout still works without live numbers.
+              )
+            else
               GridView.count(
                 crossAxisCount: 2,
                 shrinkWrap: true,
@@ -147,45 +192,539 @@ class _TabContent extends StatelessWidget {
                 crossAxisSpacing: 10,
                 childAspectRatio: 0.92,
                 children: [
-                  for (final goal in goals)
+                  for (final goal in widget.goals)
                     _GoalTile(
                       row: <String, dynamic>{
                         'id': goal.id,
                         'category': goal.category,
-                        'minutes': <String, dynamic>{'value': state.weeklyMinutes(goal.category), 'target': goal.weeklyMinutes},
+                        'minutes': <String, dynamic>{
+                          'value': context.read<AppState>().weeklyMinutes(goal.category),
+                          'target': goal.weeklyMinutes,
+                        },
                       },
                       manifestGoal: goal,
                     ),
                 ],
               ),
-            ],
             if (board != null && (board['columns'] as List? ?? const <dynamic>[]).isNotEmpty) ...[
               const SizedBox(height: 18),
               SectionHeader(title: l10n.boardTitle),
               _Board(board: board),
+            ],
+            if (timeline != null) ...[
+              const SizedBox(height: 18),
+              SectionHeader(title: l10n.timelineTitle),
+              _TimelineSection(record: widget.record, section: timeline, onChanged: _bump),
+            ],
+            if (calendar != null) ...[
+              const SizedBox(height: 18),
+              SectionHeader(title: l10n.calendarTitle),
+              _CalendarSection(
+                record: widget.record,
+                section: calendar,
+                month: _month,
+                monthLabel: _monthLabel(l10n),
+                onPrev: () => setState(() => _month = DateTime(_month.year, _month.month - 1)),
+                onNext: () => setState(() => _month = DateTime(_month.year, _month.month + 1)),
+              ),
             ],
           ],
         );
       },
     );
   }
+}
 
-  PluginGoal _goalFor(Map<String, dynamic> row, AppLocalizations l10n) {
-    final id = row['id'] as String? ?? '';
-    for (final goal in goals) {
-      if (goal.id == id) return goal;
+/// Today's time-line: what was done between which hours, with delete and an
+/// add form driven by the plugin's span handlers.
+class _TimelineSection extends StatelessWidget {
+  const _TimelineSection({required this.record, required this.section, required this.onChanged});
+
+  final PluginRecord record;
+  final Map<String, dynamic> section;
+  final VoidCallback onChanged;
+
+  List<Map<String, dynamic>> get _spans => (section['spans'] as List? ?? const <dynamic>[])
+      .whereType<Map>()
+      .map((e) => Map<String, dynamic>.from(e))
+      .toList();
+
+  List<Map<String, dynamic>> get _categories => (section['categories'] as List? ?? const <dynamic>[])
+      .whereType<Map>()
+      .map((e) => Map<String, dynamic>.from(e))
+      .toList();
+
+  String _categoryTitle(String? id, AppLocalizations l10n) {
+    for (final category in _categories) {
+      if (category['id'] == id) {
+        final title = category['title'];
+        if (title is String && title.isNotEmpty) return title;
+      }
     }
-    return PluginGoal(
-      id: id,
-      category: row['category'] as String? ?? 'general',
-      weeklyMinutes: 0,
-      title: LocalizedText(en: id, zh: id),
-      hint: const LocalizedText(en: '', zh: ''),
+    return id ?? '';
+  }
+
+  Future<void> _delete(BuildContext context, Map<String, dynamic> span) async {
+    final l10n = AppLocalizations.of(context);
+    final state = context.read<AppState>();
+    final deleteHandler = section['deleteHandler'] as String?;
+    if (deleteHandler == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.deleteSpan),
+        content: Text('${span['startAt']}–${span['endAt']} · ${_categoryTitle(span['category'] as String?, l10n)}'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(l10n.cancel)),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: Text(l10n.delete)),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await state.invokePlugin(record.manifest.id, deleteHandler,
+        <String, dynamic>{'id': span['id']});
+    onChanged();
+  }
+
+  Future<void> _openAddForm(BuildContext context) async {
+    final state = context.read<AppState>();
+    final addHandler = section['addHandler'] as String?;
+    if (addHandler == null) return;
+    final span = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _SpanFormSheet(categories: _categories),
+    );
+    if (span == null) return;
+    await state.invokePlugin(record.manifest.id, addHandler, span);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(AppLocalizations.of(context).spanSaved)),
+      );
+    }
+    onChanged();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final spans = _spans;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        border: Border.all(color: scheme.outline),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        children: [
+          if (spans.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Text(l10n.timelineEmpty,
+                  style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+            )
+          else
+            for (final span in spans)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: _SpanRow(
+                  span: span,
+                  categoryTitle: _categoryTitle(span['category'] as String?, l10n),
+                  canDelete: section['deleteHandler'] != null,
+                  onDelete: () => _delete(context, span),
+                ),
+              ),
+          const SizedBox(height: 4),
+          if (section['addHandler'] != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: () => _openAddForm(context),
+                icon: const Icon(Icons.schedule, size: 16),
+                label: Text(l10n.logSpan),
+                style: OutlinedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  side: BorderSide(color: scheme.outline),
+                  foregroundColor: scheme.onSurface,
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
 
-/// One compact goal card: title, streak badge, minutes progress, a 7-day
+/// One time-line row: "09:00–10:30 · category · note · minutes".
+class _SpanRow extends StatelessWidget {
+  const _SpanRow({
+    required this.span,
+    required this.categoryTitle,
+    required this.canDelete,
+    required this.onDelete,
+  });
+
+  final Map<String, dynamic> span;
+  final String categoryTitle;
+  final bool canDelete;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final minutes = (span['minutes'] as num?)?.toInt() ?? 0;
+    final note = span['note'] as String? ?? '';
+    final todoId = span['todoId'] as String?;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        border: Border.all(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          Text('${span['startAt']}–${span['endAt']}',
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, fontFeatures: [])),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(categoryTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: scheme.onSurface)),
+                if (note.isNotEmpty)
+                  Text(note,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+              ],
+            ),
+          ),
+          Text('$minutes′', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+          if (todoId != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: Icon(Icons.link, size: 12, color: scheme.onSurfaceVariant),
+            ),
+          if (canDelete)
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onDelete,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 6),
+                child: Icon(Icons.close, size: 14, color: scheme.onSurfaceVariant),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Add-span form: category chips, start/end time pickers, optional note.
+/// Returns the payload map for the plugin's add handler.
+class _SpanFormSheet extends StatefulWidget {
+  const _SpanFormSheet({required this.categories});
+
+  final List<Map<String, dynamic>> categories;
+
+  @override
+  State<_SpanFormSheet> createState() => _SpanFormSheetState();
+}
+
+class _SpanFormSheetState extends State<_SpanFormSheet> {
+  String? _category;
+  TimeOfDay _start = TimeOfDay.now();
+  TimeOfDay _end = TimeOfDay.now();
+  final _noteController = TextEditingController();
+
+  String _fmt(TimeOfDay t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+  Future<void> _pick(bool isStart) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: isStart ? _start : _end,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+        child: child!,
+      ),
+    );
+    if (picked != null) setState(() => isStart ? _start = picked : _end = picked);
+  }
+
+  void _submit() {
+    if (_category == null) return;
+    final startMinutes = _start.hour * 60 + _start.minute;
+    final endMinutes = _end.hour * 60 + _end.minute;
+    if (endMinutes <= startMinutes) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(AppLocalizations.of(context).spanEndBeforeStart)),
+      );
+      return;
+    }
+    Navigator.pop(context, <String, dynamic>{
+      'category': _category,
+      'startAt': _fmt(_start),
+      'endAt': _fmt(_end),
+      'note': _noteController.text.trim(),
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(l10n.logSpan, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 14),
+            if (widget.categories.isNotEmpty)
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final category in widget.categories)
+                    ChoiceChip(
+                      label: Text('${category['title'] ?? category['id']}'),
+                      selected: _category == category['id'],
+                      onSelected: (_) => setState(() => _category = category['id'] as String),
+                    ),
+                ],
+              ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _pick(true),
+                    icon: const Icon(Icons.play_arrow, size: 16),
+                    label: Text('${l10n.spanStart} ${_fmt(_start)}'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _pick(false),
+                    icon: const Icon(Icons.stop, size: 16),
+                    label: Text('${l10n.spanEnd} ${_fmt(_end)}'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _noteController,
+              decoration: InputDecoration(hintText: l10n.spanNote),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: _category == null ? null : _submit,
+                style: FilledButton.styleFrom(
+                  backgroundColor: scheme.onSurface,
+                  foregroundColor: scheme.surface,
+                ),
+                child: Text(l10n.logSpan),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Achievement month calendar: one grid per month, cells show whether the
+/// day reached its goal share. Month switching is host-side state; the data
+/// comes from the handler for the selected month.
+class _CalendarSection extends StatelessWidget {
+  const _CalendarSection({
+    required this.record,
+    required this.section,
+    required this.month,
+    required this.monthLabel,
+    required this.onPrev,
+    required this.onNext,
+  });
+
+  final PluginRecord record;
+  final Map<String, dynamic> section;
+  final DateTime month;
+  final String monthLabel;
+  final VoidCallback onPrev;
+  final VoidCallback onNext;
+
+  List<String> _weekdayLabels(AppLocalizations l10n, bool startsMonday) {
+    const zhShort = ['一', '二', '三', '四', '五', '六', '日'];
+    const enShort = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+    const zhSundayFirst = ['日', '一', '二', '三', '四', '五', '六'];
+    const enSundayFirst = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+    final isZh = l10n.localeName.toLowerCase().startsWith('zh');
+    return startsMonday
+        ? (isZh ? zhShort : enShort)
+        : (isZh ? zhSundayFirst : enSundayFirst);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final state = context.read<AppState>();
+    final days = (section['days'] as List? ?? const <dynamic>[])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final achieved = (section['achieved'] as num?)?.toInt() ?? 0;
+    final tracked = (section['tracked'] as num?)?.toInt() ?? 0;
+    final startsMonday = state.weekStartsOnMonday;
+    final labels = _weekdayLabels(l10n, startsMonday);
+
+    // Build the month grid: leading blanks shift day 1 onto its weekday.
+    final firstDay = DateTime(month.year, month.month, 1);
+    final firstWeekday = firstDay.weekday; // 1 = Monday ... 7 = Sunday
+    final leadingBlanks = startsMonday ? firstWeekday - 1 : firstWeekday % 7;
+    final cells = <Map<String, dynamic>?>[
+      for (var i = 0; i < leadingBlanks; i++) null,
+      ...days.map((d) => d),
+    ];
+    while (cells.length % 7 != 0) {
+      cells.add(null);
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        border: Border.all(color: scheme.outline),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                onPressed: onPrev,
+                icon: const Icon(Icons.chevron_left, size: 18),
+              ),
+              Expanded(
+                child: Column(
+                  children: [
+                    Text(monthLabel,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                    Text(l10n.achievedSummary(achieved, tracked),
+                        style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+                  ],
+                ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                onPressed: onNext,
+                icon: const Icon(Icons.chevron_right, size: 18),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              for (final label in labels)
+                Expanded(
+                  child: Center(
+                    child: Text(label,
+                        style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant)),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          for (var row = 0; row < cells.length / 7; row++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Row(
+                children: [
+                  for (var col = row * 7; col < row * 7 + 7; col++)
+                    Expanded(
+                      child: _CalendarCell(
+                        day: col < cells.length ? cells[col] : null,
+                        scheme: scheme,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One day cell: filled ring when achieved, subtle dot when there were
+/// minutes but no achievement, plain number otherwise. Today is outlined.
+class _CalendarCell extends StatelessWidget {
+  const _CalendarCell({required this.day, required this.scheme});
+
+  final Map<String, dynamic>? day;
+  final ColorScheme scheme;
+
+  @override
+  Widget build(BuildContext context) {
+    if (day == null) return const SizedBox(height: 34);
+
+    final date = day!['date'] as String? ?? '';
+    final dayNumber = int.tryParse(date.length >= 10 ? date.substring(8, 10) : '') ?? 0;
+    final minutes = (day!['minutes'] as num?)?.toInt() ?? 0;
+    final achieved = day!['achieved'] == true;
+    final isToday = day!['today'] == true;
+    final isFuture = day!['future'] == true;
+
+    final labelColor = isFuture
+        ? scheme.outlineVariant
+        : achieved
+            ? scheme.onPrimary
+            : scheme.onSurface;
+    final background = achieved
+        ? scheme.primary
+        : minutes > 0
+            ? scheme.primary.withAlpha(70)
+            : Colors.transparent;
+    final ring = isToday
+        ? Border.all(color: scheme.primary, width: 1.6)
+        : Border.all(color: scheme.outlineVariant, width: achieved ? 0 : 1);
+
+    return Center(
+      child: Container(
+        width: 30,
+        height: 30,
+        margin: const EdgeInsets.symmetric(vertical: 2),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: background,
+          shape: BoxShape.circle,
+          border: ring,
+        ),
+        child: Text('$dayNumber',
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: labelColor)),
+      ),
+    );
+  }
+}
+
+/// Compact goal card: title, streak badge, minutes progress, a 7-day
 /// activity strip and the task completion line.
 class _GoalTile extends StatelessWidget {
   const _GoalTile({required this.row, required this.manifestGoal});

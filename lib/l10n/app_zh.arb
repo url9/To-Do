@@ -216,5 +216,38 @@
       }
     }
   },
-  "noQuickActions": "暂无快捷操作"
+  "noQuickActions": "暂无快捷操作",
+  "timelineTitle": "今日时间线",
+  "timelineEmpty": "今天还没有时间记录",
+  "calendarTitle": "成就日历",
+  "achievedSummary": "达成 {achieved}/{tracked} 天",
+  "@achievedSummary": {
+    "placeholders": {
+      "achieved": {
+        "type": "int"
+      },
+      "tracked": {
+        "type": "int"
+      }
+    }
+  },
+  "logSpan": "记录一段时间",
+  "spanStart": "开始时间",
+  "spanEnd": "结束时间",
+  "spanNote": "在做什么（可选）",
+  "spanEndBeforeStart": "结束时间需要晚于开始时间",
+  "spanSaved": "已记录",
+  "deleteSpan": "删除这条记录",
+  "monthJanuary": "1月",
+  "monthFebruary": "2月",
+  "monthMarch": "3月",
+  "monthApril": "4月",
+  "monthMay": "5月",
+  "monthJune": "6月",
+  "monthJuly": "7月",
+  "monthAugust": "8月",
+  "monthSeptember": "9月",
+  "monthOctober": "10月",
+  "monthNovember": "11月",
+  "monthDecember": "12月"
 }

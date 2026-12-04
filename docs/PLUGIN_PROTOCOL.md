@@ -119,6 +119,36 @@ Standard npm fields plus a `todoPlugin` section:
   When the handler fails or returns nothing, the tab falls back to the
   manifest goal cards.
 
+  The host invokes the handler with a `{ month: 'YYYY-MM' }` payload (current
+  month by default; the tab has month-switching arrows). Two optional
+  sections extend the tab:
+
+  ```json
+  {
+    "timeline": {
+      "spans": [ { "id": "s1", "startAt": "09:00", "endAt": "10:30", "minutes": 90, "category": "programming", "note": "refactor", "todoId": null } ],
+      "categories": [ { "id": "programming", "title": "深度编程" } ],
+      "addHandler": "logSpan",
+      "deleteHandler": "deleteSpan"
+    },
+    "calendar": {
+      "month": "2026-12",
+      "days": [ { "date": "2026-12-04", "minutes": 214, "achieved": true, "today": true, "future": false } ],
+      "achieved": 3,
+      "tracked": 4
+    }
+  }
+  ```
+
+  `timeline.spans` renders today's time-line rows; when `addHandler` is set
+  the host shows a "log a time span" form (category chips from
+  `timeline.categories`, start/end time pickers, optional note) that invokes
+  the handler with `{ category, startAt, endAt, note }`; `deleteHandler`
+  receives `{ id }`. `calendar.days` is one entry per day of the month the
+  payload requested (`achieved` decides the fill, `future` dims the cell);
+  the host renders the month grid with weekday headers honouring the user's
+  week-start preference plus an `achievedSummary` line.
+
 Categories are free-form strings chosen by the plugin; the core app adds no
 domain-specific categories.
 
@@ -158,7 +188,7 @@ empty stub; the host injects the real bridge before every handler call).
 
 | Member | Returns | Description |
 | --- | --- | --- |
-| `version` | string | Host API version (`2.0.0`). The API follows its own semantic-version track, independent of the app version. |
+| `version` | string | Host API version (`2.1.0`). The API follows its own semantic-version track, independent of the app version; 2.1 adds the time-span session log (backwards compatible). |
 | `unassignedListId()` | string | Sentinel list id for unassigned tasks (usually `''`). |
 | `inboxListId()` | string | Id of the pre-seeded, deletable Inbox list. |
 
@@ -185,6 +215,7 @@ start of the handler call. Within one handler the view is consistent.
 | `plugins()` | array | Installed + built-in plugins: `{ id, name, enabled, builtin, source }`. |
 | `homeCards()` | array | Home cards from enabled plugins, each with its `pluginId`. |
 | `quickActions()` (v2) | array | Quick actions from enabled plugins that populate the home pull-down tray. Each has `id`, `title`, `icon`, `handler`, `args` and `pluginId`. |
+| `sessionLog()` (2.1) | array | Recorded time spans: `{ id, date, category, startAt, endAt, minutes, note, todoId? }`, oldest first. |
 | `todayTasks()` | Todo[] | Tasks due today or created today. |
 
 Smart lists are views, not storage: a task created from `myDay()` is still
@@ -212,6 +243,8 @@ host applies after the handler returns. Each returns `{ op, ok: true }`.
 | `renameList(id, name)` | `renameList` | Rename a list. |
 | `deleteList(id)` | `deleteList` | Delete a list; its tasks become unassigned (land in "Tasks"). |
 | `logMinutes(category, minutes, opts?)` | `logMinutes` | Log focus time. `opts`: `todoId`. |
+| `logSession(entry)` (2.1) | `logSession` | Record a time span: `{ category, startAt 'HH:MM', endAt 'HH:MM', date? 'YYYY-MM-DD' (default today), note?, todoId? }`. Same-day spans only; minutes are derived from the range and also added to the weekly aggregates (and the task's `loggedMinutes` when `todoId` is set). |
+| `deleteSessionLog(id)` (2.1) | `deleteSessionLog` | Remove a time-span entry and reverse its minute contributions. |
 | `setThemeMode(value)` | `setThemeMode` | `value`: `light`/`dark`/`system`. |
 | `setLocale(value)` | `setLocale` | `value`: language code, e.g. `zh`/`en`. |
 | `setConfirmBeforeDelete(bool)` | `setConfirmBeforeDelete` | Toggle delete confirmation. |

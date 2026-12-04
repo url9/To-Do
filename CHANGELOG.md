@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-05
+
+### Added
+
+- Time-span session log (API 2.1): plugins can record what was done between
+  which hours via `logSession` / `deleteSessionLog` intents and read history
+  through `sessionLog()`; spans feed the weekly aggregates and the linked
+  task's logged minutes.
+- Plugin tabs can render a **today time-line** (with an add/delete span form
+  driven by the plugin's handlers) and an **achievement month calendar**
+  (month switching re-invokes the tab handler with a `{month}` payload).
+
 ## [0.6.3] - 2026-12-04
 
 ### Fixed

@@ -32,6 +32,7 @@ void main() {
       expect((snap['settings'] as Map).containsKey('weekStartsOnMonday'), isTrue);
       expect((snap['stats'] as Map).containsKey('streakDays'), isTrue);
       expect(snap.containsKey('sessions'), isTrue);
+      expect(snap.containsKey('sessionLog'), isTrue);
       expect(snap['unassignedListId'], '');
       expect(snap['inboxListId'], AppState.inboxListId);
     });
@@ -140,6 +141,65 @@ void main() {
         'category': 'focus', 'minutes': 45,
       }), isTrue);
       expect(state.weeklyMinutes('focus'), 45);
+    });
+
+    test('logSession records a span and feeds weekly aggregates', () async {
+      final applied = await state.applyIntent('logSession', <String, dynamic>{
+        'category': 'programming',
+        'startAt': '09:00',
+        'endAt': '10:30',
+        'note': 'refactor',
+      });
+      expect(applied, isTrue);
+      final entry = state.pluginSnapshot()['sessionLog'] as List;
+      expect(entry, hasLength(1));
+      expect(entry.single['startAt'], '09:00');
+      expect(entry.single['minutes'], 90);
+      expect(state.weeklyMinutes('programming'), 90);
+
+      // Reversal via deleteSessionLog.
+      final removed = await state.applyIntent(
+          'deleteSessionLog', <String, dynamic>{'id': entry.single['id']});
+      expect(removed, isTrue);
+      expect(state.weeklyMinutes('programming'), 0);
+    });
+
+    test('logSession validates times and rejects malformed spans', () async {
+      expect(
+        await state.applyIntent('logSession', <String, dynamic>{
+          'category': 'exercise', 'startAt': '10:30', 'endAt': '09:00',
+        }),
+        isFalse,
+      ); // end before start
+      expect(
+        await state.applyIntent('logSession', <String, dynamic>{
+          'category': 'exercise', 'startAt': '9:000', 'endAt': '10:30',
+        }),
+        isFalse,
+      ); // malformed time
+      expect(
+        await state.applyIntent('logSession', <String, dynamic>{
+          'startAt': '09:00', 'endAt': '10:30',
+        }),
+        isFalse,
+      ); // missing category
+    });
+
+    test('logSession can attach to a task and delete reverses it', () async {
+      final todo = await state.addTodo(title: 'Deep work', meta: const <String, dynamic>{'pluginCategory': 'programming'});
+      expect(
+        await state.applyIntent('logSession', <String, dynamic>{
+          'category': 'programming', 'startAt': '14:00', 'endAt': '15:00', 'todoId': todo.id,
+        }),
+        isTrue,
+      );
+      expect(state.todos.single.loggedMinutes, 60);
+      final entry = (state.pluginSnapshot()['sessionLog'] as List).single;
+      expect(
+        await state.applyIntent('deleteSessionLog', <String, dynamic>{'id': entry['id']}),
+        isTrue,
+      );
+      expect(state.todos.single.loggedMinutes, 0);
     });
 
     test('preference intents update settings', () async {

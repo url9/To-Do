@@ -567,5 +567,76 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get timelineTitle => 'Today\'s timeline';
+
+  @override
+  String get timelineEmpty => 'No time logged yet today';
+
+  @override
+  String get calendarTitle => 'Achievement calendar';
+
+  @override
+  String achievedSummary(int achieved, int tracked) {
+    return '$achieved/$tracked days achieved';
+  }
+
+  @override
+  String get logSpan => 'Log a time span';
+
+  @override
+  String get spanStart => 'Start';
+
+  @override
+  String get spanEnd => 'End';
+
+  @override
+  String get spanNote => 'What was done (optional)';
+
+  @override
+  String get spanEndBeforeStart => 'End must be after start';
+
+  @override
+  String get spanSaved => 'Logged';
+
+  @override
+  String get deleteSpan => 'Delete this entry';
+
+  @override
+  String get monthJanuary => 'January';
+
+  @override
+  String get monthFebruary => 'February';
+
+  @override
+  String get monthMarch => 'March';
+
+  @override
+  String get monthApril => 'April';
+
+  @override
+  String get monthMay => 'May';
+
+  @override
+  String get monthJune => 'June';
+
+  @override
+  String get monthJuly => 'July';
+
+  @override
+  String get monthAugust => 'August';
+
+  @override
+  String get monthSeptember => 'September';
+
+  @override
+  String get monthOctober => 'October';
+
+  @override
+  String get monthNovember => 'November';
+
+  @override
+  String get monthDecember => 'December';
+
+  @override
   String get noQuickActions => 'No quick actions available';
 }

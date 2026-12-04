@@ -103,7 +103,7 @@ void main() {
   group('API v2 surface', () {
     test('bridge version is 2.x and declares openCompose / quickActions', () {
       final js = File('assets/js/todo-bridge.js').readAsStringSync();
-      expect(js, contains("version: '2.0.0'"));
+      expect(js, matches(RegExp(r"version: '2\.\d+\.\d+'")));
       expect(js, contains('quickActions: function'));
       expect(js, contains('openCompose: function'));
     });

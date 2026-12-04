@@ -51,7 +51,8 @@
   var api = {
     // Version of this host API surface. v2 is a breaking release: the read
     // surface is consolidated and new host-capability intents are added.
-    version: '2.0.0',
+    // 2.1 adds the time-span session log (read + intents), backwards compatible.
+    version: '2.1.0',
     unassignedListId: function () { return snapshot().unassignedListId != null ? snapshot().unassignedListId : ''; },
     inboxListId: function () { return snapshot().inboxListId || 'inbox'; },
 
@@ -78,6 +79,8 @@
     homeCards: function () { return clone(snapshot().homeCards || []); },
     // v2: quick actions that populate the home pull-down tray.
     quickActions: function () { return clone(snapshot().quickActions || []); },
+    // 2.1: recorded time spans ({ id, date, category, startAt, endAt, minutes, note, todoId? }).
+    sessionLog: function () { return clone(snapshot().sessionLog || []); },
     todayTasks: function () { return clone(snapshot().todayTasks || []); },
 
     // ---- Write API (record intents) --------------------------------------
@@ -103,6 +106,10 @@
     logMinutes: function (category, minutes, opts) {
       return intent('logMinutes', Object.assign({ category: category, minutes: minutes }, opts || {}));
     },
+    // 2.1: record a time span (what was done between which hours).
+    // args: { category, startAt 'HH:MM', endAt 'HH:MM', date?, note?, todoId? }.
+    logSession: function (entry) { return intent('logSession', entry || {}); },
+    deleteSessionLog: function (id) { return intent('deleteSessionLog', { id: id }); },
     setThemeMode: function (value) { return intent('setThemeMode', { value: value }); },
     setLocale: function (value) { return intent('setLocale', { value: value }); },
     setConfirmBeforeDelete: function (value) { return intent('setConfirmBeforeDelete', { value: value }); },

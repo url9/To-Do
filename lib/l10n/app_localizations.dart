@@ -1166,6 +1166,144 @@ abstract class AppLocalizations {
   /// **'{done}/{total} done'**
   String goalTasksDone(int done, int total);
 
+  /// No description provided for @timelineTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Today's timeline'**
+  String get timelineTitle;
+
+  /// No description provided for @timelineEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No time logged yet today'**
+  String get timelineEmpty;
+
+  /// No description provided for @calendarTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Achievement calendar'**
+  String get calendarTitle;
+
+  /// No description provided for @achievedSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'{achieved}/{tracked} days achieved'**
+  String achievedSummary(int achieved, int tracked);
+
+  /// No description provided for @logSpan.
+  ///
+  /// In en, this message translates to:
+  /// **'Log a time span'**
+  String get logSpan;
+
+  /// No description provided for @spanStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start'**
+  String get spanStart;
+
+  /// No description provided for @spanEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'End'**
+  String get spanEnd;
+
+  /// No description provided for @spanNote.
+  ///
+  /// In en, this message translates to:
+  /// **'What was done (optional)'**
+  String get spanNote;
+
+  /// No description provided for @spanEndBeforeStart.
+  ///
+  /// In en, this message translates to:
+  /// **'End must be after start'**
+  String get spanEndBeforeStart;
+
+  /// No description provided for @spanSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Logged'**
+  String get spanSaved;
+
+  /// No description provided for @deleteSpan.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this entry'**
+  String get deleteSpan;
+
+  /// No description provided for @monthJanuary.
+  ///
+  /// In en, this message translates to:
+  /// **'January'**
+  String get monthJanuary;
+
+  /// No description provided for @monthFebruary.
+  ///
+  /// In en, this message translates to:
+  /// **'February'**
+  String get monthFebruary;
+
+  /// No description provided for @monthMarch.
+  ///
+  /// In en, this message translates to:
+  /// **'March'**
+  String get monthMarch;
+
+  /// No description provided for @monthApril.
+  ///
+  /// In en, this message translates to:
+  /// **'April'**
+  String get monthApril;
+
+  /// No description provided for @monthMay.
+  ///
+  /// In en, this message translates to:
+  /// **'May'**
+  String get monthMay;
+
+  /// No description provided for @monthJune.
+  ///
+  /// In en, this message translates to:
+  /// **'June'**
+  String get monthJune;
+
+  /// No description provided for @monthJuly.
+  ///
+  /// In en, this message translates to:
+  /// **'July'**
+  String get monthJuly;
+
+  /// No description provided for @monthAugust.
+  ///
+  /// In en, this message translates to:
+  /// **'August'**
+  String get monthAugust;
+
+  /// No description provided for @monthSeptember.
+  ///
+  /// In en, this message translates to:
+  /// **'September'**
+  String get monthSeptember;
+
+  /// No description provided for @monthOctober.
+  ///
+  /// In en, this message translates to:
+  /// **'October'**
+  String get monthOctober;
+
+  /// No description provided for @monthNovember.
+  ///
+  /// In en, this message translates to:
+  /// **'November'**
+  String get monthNovember;
+
+  /// No description provided for @monthDecember.
+  ///
+  /// In en, this message translates to:
+  /// **'December'**
+  String get monthDecember;
+
   /// No description provided for @noQuickActions.
   ///
   /// In en, this message translates to:

@@ -240,5 +240,38 @@
       }
     }
   },
-  "noQuickActions": "No quick actions available"
+  "noQuickActions": "No quick actions available",
+  "timelineTitle": "Today's timeline",
+  "timelineEmpty": "No time logged yet today",
+  "calendarTitle": "Achievement calendar",
+  "achievedSummary": "{achieved}/{tracked} days achieved",
+  "@achievedSummary": {
+    "placeholders": {
+      "achieved": {
+        "type": "int"
+      },
+      "tracked": {
+        "type": "int"
+      }
+    }
+  },
+  "logSpan": "Log a time span",
+  "spanStart": "Start",
+  "spanEnd": "End",
+  "spanNote": "What was done (optional)",
+  "spanEndBeforeStart": "End must be after start",
+  "spanSaved": "Logged",
+  "deleteSpan": "Delete this entry",
+  "monthJanuary": "January",
+  "monthFebruary": "February",
+  "monthMarch": "March",
+  "monthApril": "April",
+  "monthMay": "May",
+  "monthJune": "June",
+  "monthJuly": "July",
+  "monthAugust": "August",
+  "monthSeptember": "September",
+  "monthOctober": "October",
+  "monthNovember": "November",
+  "monthDecember": "December"
 }
