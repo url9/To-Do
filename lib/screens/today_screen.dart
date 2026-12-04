@@ -24,8 +24,9 @@ class TodayScreen extends StatelessWidget {
     final doneCount = todayTodos.where((t) => t.done).length;
     final progress = todayTodos.isEmpty ? 0.0 : doneCount / todayTodos.length;
 
-    final actions = <PluginAction>[
-      for (final plugin in state.enabledPlugins) ...plugin.manifest.actions,
+    final actions = <(String, PluginAction)>[
+      for (final plugin in state.enabledPlugins)
+        for (final action in plugin.manifest.actions) (plugin.manifest.id, action),
     ];
 
     return Scaffold(
@@ -94,7 +95,9 @@ class TodayScreen extends StatelessWidget {
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: actions.map((action) {
+                children: actions.map((entry) {
+                  final pluginId = entry.$1;
+                  final action = entry.$2;
                   return ActionChip(
                     label: Text(action.title.get(l10n.localeName)),
                     avatar: const Icon(Icons.add, size: 14),
@@ -103,7 +106,10 @@ class TodayScreen extends StatelessWidget {
                         title: action.presetTitle.isEmpty ? action.title.get(l10n.localeName) : action.presetTitle,
                         category: TodoCategoryX.fromKey(action.category),
                         estimatedMinutes: action.estimatedMinutes,
-                        pluginId: action.id,
+                        // Land in My Day so the task is visible immediately.
+                        myDay: true,
+                        // Attribute the task to the owning plugin, not the action.
+                        pluginId: pluginId,
                         meta: <String, dynamic>{'pluginCategory': action.category},
                       );
                       if (context.mounted) {

@@ -16,7 +16,12 @@
 
   function snapshot() {
     try {
-      return typeof __TODO_SNAPSHOT__ !== 'undefined' ? __TODO_SNAPSHOT__ : {};
+      if (typeof __TODO_SNAPSHOT__ === 'undefined') return {};
+      var raw = __TODO_SNAPSHOT__;
+      // The host injects the snapshot as a double-encoded JSON string; plain
+      // script callers may instead see an object. Normalise both to a value.
+      if (typeof raw === 'string') return JSON.parse(raw);
+      return clone(raw);
     } catch (e) { return {}; }
   }
 
@@ -67,6 +72,7 @@
     },
     settings: function () { return clone(snapshot().settings || {}); },
     stats: function () { return clone(snapshot().stats || {}); },
+    sessions: function () { return clone(snapshot().sessions || {}); },
 
     // ---- Write API (record intents) --------------------------------------
     addTodo: function (spec) { return intent('addTodo', spec); },

@@ -5,6 +5,24 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Quick actions on the Today screen now create their task in My Day and
+  attribute it to the owning plugin (`pluginId` was previously the action id).
+- Completing a task that carries a plugin category now logs its remaining
+  estimated minutes towards the plugin's weekly goal (manual logging is
+  topped up, never doubled).
+- Plugin snapshot and bridge read API expose `sessions()`: logged minutes
+  keyed by `'<date>|<category>'`, so plugins can compute weekly progress
+  without scanning task history.
+
+### Fixed
+
+- `todo-bridge.js` now parses the double-encoded JSON snapshot injected by
+  `PluginRuntime`; previously every bridge read returned empty values.
+
 ## [0.3.0] - 2026-12-04
 
 ### Added

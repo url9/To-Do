@@ -129,6 +129,7 @@ start of the handler call. Within one handler the view is consistent.
 | `tasksInList(listId)` | Todo[] | Tasks belonging to a specific list. |
 | `settings()` | object | Theme, language and toggles (see below). |
 | `stats()` | object | `streakDays`, `totalTasks`, `openTasks`, `doneTasks`. |
+| `sessions()` | object | Logged minutes keyed by `'<date>|<category>'`. |
 
 Smart lists are views, not storage: a task created from `myDay()` is still
 unassigned and appears in both "My Day" and "Tasks" until tomorrow.
@@ -193,6 +194,17 @@ module.exports = {
   progress: function () {
     var s = todo.stats();
     return { done: s.doneTasks, open: s.openTasks };
+  },
+  // Sum today's logged minutes from the sessions map.
+  todayMinutes: function () {
+    var key = new Date().toISOString().slice(0, 10);
+    var total = 0;
+    var sessions = todo.sessions();
+    for (var k in sessions) {
+      // Session keys look like '2026-12-04|focus'.
+      if (k.indexOf(key) === 0 && k.slice(key.length + 1) === 'focus') total += sessions[k];
+    }
+    return { minutes: total };
   }
 };
 ```

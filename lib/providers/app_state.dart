@@ -402,6 +402,19 @@ class AppState extends ChangeNotifier {
         _todos.insert(index, occurrence);
       }
     }
+    // Completing a plugin quick-action task counts its planned minutes
+    // towards the weekly goal, topping up whatever was logged manually.
+    final becameDone = !todo.done;
+    final ownerCategory = todo.pluginCategory;
+    if (becameDone && ownerCategory != null && todo.estimatedMinutes > 0) {
+      final finished = _todos[index];
+      final remaining = todo.estimatedMinutes - finished.loggedMinutes;
+      if (remaining > 0) {
+        _todos[index] = finished.copyWith(loggedMinutes: finished.loggedMinutes + remaining);
+        final sessionKey = '${_dateKey(now)}|$ownerCategory';
+        _sessions[sessionKey] = (_sessions[sessionKey] ?? 0) + remaining;
+      }
+    }
     notifyListeners();
     await persist();
   }
@@ -623,6 +636,9 @@ class AppState extends ChangeNotifier {
           'openTasks': _todos.where((t) => !t.done).length,
           'doneTasks': _todos.where((t) => t.done).length,
         },
+        // Logged minutes keyed by '<date>|<category>'; lets plugins compute
+        // weekly progress without scanning task history.
+        'sessions': Map<String, dynamic>.from(_sessions),
       };
 
   /// Executes a plugin intent against the real state.

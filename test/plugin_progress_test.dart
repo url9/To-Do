@@ -65,4 +65,54 @@ void main() {
     final todo = Todo(id: 'x', title: 'Plain', createdAt: DateTime(2026));
     expect(todo.pluginCategory, isNull);
   });
+
+  test('completing a quick action task logs its planned minutes', () async {
+    await state.addTodo(
+      title: 'Deep work 60m',
+      estimatedMinutes: 60,
+      pluginId: 'deep-work',
+      meta: const <String, dynamic>{'pluginCategory': 'programming'},
+    );
+    final id = state.todos.single.id;
+    expect(state.weeklyMinutes('programming'), 0);
+    await state.toggleTodo(id);
+    expect(state.weeklyMinutes('programming'), 60);
+    expect(state.todos.single.loggedMinutes, 60);
+  });
+
+  test('manual logging is topped up to the estimate, not doubled', () async {
+    await state.addTodo(
+      title: 'Deep work 60m',
+      estimatedMinutes: 60,
+      pluginId: 'deep-work',
+      meta: const <String, dynamic>{'pluginCategory': 'programming'},
+    );
+    final id = state.todos.single.id;
+    await state.logMinutes('programming', 25, todoId: id);
+    await state.toggleTodo(id);
+    expect(state.weeklyMinutes('programming'), 60);
+    expect(state.todos.single.loggedMinutes, 60);
+  });
+
+  test('un-completing does not log again', () async {
+    await state.addTodo(
+      title: 'Deep work 60m',
+      estimatedMinutes: 60,
+      pluginId: 'deep-work',
+      meta: const <String, dynamic>{'pluginCategory': 'programming'},
+    );
+    final id = state.todos.single.id;
+    await state.toggleTodo(id);
+    await state.toggleTodo(id); // back to open
+    expect(state.weeklyMinutes('programming'), 60);
+    await state.toggleTodo(id); // completed again
+    expect(state.weeklyMinutes('programming'), 60); // loggedMinutes already topped up
+  });
+
+  test('completing a core task never logs plugin minutes', () async {
+    await state.addTodo(title: 'Plain task', estimatedMinutes: 60);
+    await state.toggleTodo(state.todos.single.id);
+    expect(state.weeklyMinutes('general'), 0);
+    expect(state.weeklyMinutes('programming'), 0);
+  });
 }

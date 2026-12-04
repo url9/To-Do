@@ -31,6 +31,7 @@ void main() {
           containsAll(<String>['myDay', 'important', 'planned', 'tasks']));
       expect((snap['settings'] as Map).containsKey('weekStartsOnMonday'), isTrue);
       expect((snap['stats'] as Map).containsKey('streakDays'), isTrue);
+      expect(snap.containsKey('sessions'), isTrue);
       expect(snap['unassignedListId'], '');
       expect(snap['inboxListId'], AppState.inboxListId);
     });
