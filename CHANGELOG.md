@@ -5,6 +5,27 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-04
+
+### Added
+
+- Plugin host API: plugins can now `require('todo')` to read the full app state
+  and drive every core capability. Reads come from an injected snapshot; writes
+  are declarative intents the host validates and applies after the handler.
+- Read API: `allTasks`, `task`, `allLists`, `list`, `smart`/`myDay`/`important`/
+  `planned`/`tasks`, `tasksInList`, `settings`, `stats`, plus list identifiers.
+- Write intents: task CRUD, completion, important/My Day flags, steps, list
+  CRUD, time logging and all preference toggles.
+- `AppState.invokePlugin(pluginId, handler, payload)` executes a handler and
+  applies its intents, returning `PluginInvokeResult { data, applied, results }`.
+- New `assets/js/todo-bridge.js` and updated `docs/PLUGIN_PROTOCOL.md`.
+
+### Changed
+
+- `PluginRuntime` now takes `snapshotProvider` / `intentApplier` callbacks so it
+  stays decoupled from `AppState`; a failing or hostile plugin cannot crash the
+  host or run unknown operations.
+
 ## [0.2.1] - 2026-12-04
 
 ### Changed

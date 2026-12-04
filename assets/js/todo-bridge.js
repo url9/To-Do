@@ -1,0 +1,103 @@
+/*
+ * TodoBridge — the host API exposed to plugins via require('todo').
+ *
+ * Injected into the QuickJS runtime by PluginRuntime before a plugin handler
+ * runs. It reads from a snapshot the host injects as __TODO_SNAPSHOT__ and
+ * records writes as declarative intents in __TODO_INTENTS__, which the host
+ * applies to the real AppState after the handler returns. This keeps the
+ * Dart<->JS boundary synchronous and crash-safe: a plugin never calls Dart
+ * directly, it only produces JSON intents the host validates and executes.
+ *
+ * Read API is synchronous and returns plain values cloned from the snapshot.
+ * Write API returns {op, ok:true} and always pushes an intent.
+ */
+(function (global) {
+  if (typeof global.__TODO_INTENTS__ === 'undefined') global.__TODO_INTENTS__ = [];
+
+  function snapshot() {
+    try {
+      return typeof __TODO_SNAPSHOT__ !== 'undefined' ? __TODO_SNAPSHOT__ : {};
+    } catch (e) { return {}; }
+  }
+
+  function clone(value) {
+    return value == null ? value : JSON.parse(JSON.stringify(value));
+  }
+
+  function byId(rows, id) {
+    if (!(rows instanceof Array)) return null;
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i] && rows[i].id === id) return rows[i];
+    }
+    return null;
+  }
+
+  function where(rows, predicate) {
+    if (!(rows instanceof Array)) return [];
+    return rows.filter(function (row) { return !!predicate(row); });
+  }
+
+  function intent(op, args) {
+    var payload = args || {};
+    global.__TODO_INTENTS__.push({ op: op, args: payload });
+    return { op: op, ok: true };
+  }
+
+  var api = {
+    // Version of this host API surface.
+    version: '1.0.0',
+    unassignedListId: function () { return snapshot().unassignedListId != null ? snapshot().unassignedListId : ''; },
+    inboxListId: function () { return snapshot().inboxListId || 'inbox'; },
+
+    // ---- Read API ---------------------------------------------------------
+    allTasks: function () { return clone(snapshot().tasks || []); },
+    task: function (id) { return clone(byId(snapshot().tasks || [], id)); },
+    allLists: function () { return clone(snapshot().lists || []); },
+    list: function (id) { return clone(byId(snapshot().lists || [], id)); },
+    smart: function (key) {
+      var map = snapshot().smartLists || {};
+      return clone(map[key] || []);
+    },
+    myDay: function () { return api.smart('myDay'); },
+    important: function () { return api.smart('important'); },
+    planned: function () { return api.smart('planned'); },
+    tasks: function () { return api.smart('tasks'); },
+    tasksInList: function (listId) {
+      return where(snapshot().tasks || [], function (t) { return t.listId === listId; }).map(clone);
+    },
+    settings: function () { return clone(snapshot().settings || {}); },
+    stats: function () { return clone(snapshot().stats || {}); },
+
+    // ---- Write API (record intents) --------------------------------------
+    addTodo: function (spec) { return intent('addTodo', spec); },
+    updateTodo: function (id, patch) {
+      var args = Object.assign({}, patch || {}, { id: id });
+      return intent('updateTodo', args);
+    },
+    deleteTodo: function (id) { return intent('deleteTodo', { id: id }); },
+    toggleTodo: function (id) { return intent('toggleTodo', { id: id }); },
+    toggleImportant: function (id) { return intent('toggleImportant', { id: id }); },
+    toggleMyDay: function (id) { return intent('toggleMyDay', { id: id }); },
+    addStep: function (todoId, title) { return intent('addStep', { todoId: todoId, title: title }); },
+    toggleStep: function (todoId, stepId) { return intent('toggleStep', { todoId: todoId, stepId: stepId }); },
+    deleteStep: function (todoId, stepId) { return intent('deleteStep', { todoId: todoId, stepId: stepId }); },
+
+    addList: function (name, opts) {
+      return intent('addList', Object.assign({ name: name }, opts || {}));
+    },
+    renameList: function (id, name) { return intent('renameList', { id: id, name: name }); },
+    deleteList: function (id) { return intent('deleteList', { id: id }); },
+
+    logMinutes: function (category, minutes, opts) {
+      return intent('logMinutes', Object.assign({ category: category, minutes: minutes }, opts || {}));
+    },
+    setThemeMode: function (value) { return intent('setThemeMode', { value: value }); },
+    setLocale: function (value) { return intent('setLocale', { value: value }); },
+    setConfirmBeforeDelete: function (value) { return intent('setConfirmBeforeDelete', { value: value }); },
+    setWeekStartsOnMonday: function (value) { return intent('setWeekStartsOnMonday', { value: value }); },
+    setShowEmptySmartLists: function (value) { return intent('setShowEmptySmartLists', { value: value }); },
+    setNotificationsEnabled: function (value) { return intent('setNotificationsEnabled', { value: value }); }
+  };
+
+  global.TodoBridge = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -4,14 +4,46 @@ import 'package:flutter/services.dart';
 import 'package:flutter_js/flutter_js.dart';
 import 'package:todo/models/plugin.dart';
 
-/// Executes plugin JavaScript inside an embedded QuickJS runtime.
+/// Result of invoking a plugin handler.
 ///
-/// The shim exposes a Node-like `module` / `require` surface. Plugins stay
-/// declarative: handlers receive and return JSON, so no bidirectional
-/// Dart↔JS callback bridge is required.
-class PluginRuntime {
-  JavascriptRuntime? _jsRuntime;
+/// [data] is the handler's JSON return value. [applied] reports how many host
+/// intents were executed, and [results] holds each intent's outcome in order.
+class PluginInvokeResult {
+  const PluginInvokeResult({
+    this.data,
+    this.applied = 0,
+    this.results = const <bool>[],
+  });
 
+  final Map<String, dynamic>? data;
+  final int applied;
+  final List<bool> results;
+}
+
+/// Executes plugin JavaScript inside an embedded QuickJS runtime and exposes
+/// the host API through `require('todo')`.
+///
+/// Plugins stay declarative: handlers receive and return JSON. Reads are
+/// served from an injected snapshot; writes are recorded as intents the host
+/// validates and applies to AppState after the handler returns. A failing
+/// plugin therefore cannot call Dart directly or crash the host.
+class PluginRuntime {
+  PluginRuntime({
+    Map<String, dynamic> Function()? snapshotProvider,
+    Future<bool> Function(String op, Map<String, dynamic> args)? intentApplier,
+    Future<String> Function(String asset)? assetLoader,
+  })  : _snapshotProvider = snapshotProvider,
+        _intentApplier = intentApplier,
+        _assetLoader = assetLoader;
+
+  final Map<String, dynamic> Function()? _snapshotProvider;
+  final Future<bool> Function(String op, Map<String, dynamic> args)? _intentApplier;
+  final Future<String> Function(String asset)? _assetLoader;
+
+  Future<String> _loadAsset(String path) =>
+      _assetLoader?.call(path) ?? rootBundle.loadString(path);
+
+  JavascriptRuntime? _jsRuntime;
   JavascriptRuntime get _runtime => _jsRuntime ??= getJavascriptRuntime();
 
   Future<String> _source(PluginRecord record) async {
@@ -21,45 +53,89 @@ class PluginRuntime {
     throw const FormatException('Plugin entry file not found');
   }
 
-  /// Calls [handler] on a plugin and returns its JSON result, or null when the
-  /// plugin does not implement it or the script fails.
-  Future<Map<String, dynamic>?> invoke(
+  /// Calls [handler] on a plugin, applies any host intents it produced, and
+  /// returns the handler result together with intent outcomes.
+  Future<PluginInvokeResult> invoke(
     PluginRecord record,
     String handler, [
     Map<String, dynamic> payload = const <String, dynamic>{},
   ]) async {
     try {
-      final shim = await rootBundle.loadString('assets/js/node-shim.js');
+      final shim = await _loadAsset('assets/js/node-shim.js');
+      final bridge = await _loadAsset('assets/js/todo-bridge.js');
       final source = await _source(record);
+
+      final snapshot = _snapshotProvider?.call() ?? const <String, dynamic>{};
+      final snapshotLiteral = jsonEncode(jsonEncode(snapshot));
       final payloadLiteral = jsonEncode(jsonEncode(payload));
+
+      // Inject a fresh snapshot, reset the intent queue, then load the bridge
+      // (which defines TodoBridge and captures the snapshot), shim and plugin.
       final code = '''
+var __TODO_SNAPSHOT__ = $snapshotLiteral;
+var __TODO_INTENTS__ = [];
+$bridge
 $shim
 $source
 var __todoPayload = $payloadLiteral;
 var __todoHandler = (typeof module !== 'undefined' && module.exports &&
   typeof module.exports['$handler'] === 'function')
   ? module.exports['$handler'] : null;
+var __todoData = __todoHandler ? __todoHandler(JSON.parse(__todoPayload)) : null;
 JSON.stringify({
   ok: true,
-  data: __todoHandler ? __todoHandler(JSON.parse(__todoPayload)) : null
+  data: __todoData != null ? __todoData : null,
+  intents: __TODO_INTENTS__
 });
 ''';
       final result = _runtime.evaluate(code);
       final raw = result.stringResult;
-      if (raw.trim().isEmpty) return null;
+      if (raw.trim().isEmpty) return const PluginInvokeResult();
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
       final data = decoded['data'];
-      return data is Map ? Map<String, dynamic>.from(data) : null;
+      final resultData = data is Map ? Map<String, dynamic>.from(data) : null;
+
+      final rawIntents = decoded['intents'];
+      final outcomes = <bool>[];
+      if (rawIntents is List && _intentApplier != null) {
+        for (final item in rawIntents) {
+          if (item is! Map) {
+            outcomes.add(false);
+            continue;
+          }
+          final op = item['op'];
+          final args = item['args'];
+          if (op is! String || op.isEmpty) {
+            outcomes.add(false);
+            continue;
+          }
+          try {
+            final applied = await _intentApplier(
+              op,
+              args is Map ? Map<String, dynamic>.from(args) : <String, dynamic>{},
+            );
+            outcomes.add(applied);
+          } catch (_) {
+            // One bad intent must not stop the rest or crash the host.
+            outcomes.add(false);
+          }
+        }
+      }
+      return PluginInvokeResult(
+        data: resultData,
+        applied: outcomes.length,
+        results: outcomes,
+      );
     } catch (_) {
-      return null;
+      return const PluginInvokeResult();
     }
   }
 
   /// Loads a plugin module and returns its static `contributes` block.
   Future<Map<String, dynamic>?> contributions(PluginRecord record) async {
     final result = await invoke(record, 'describe');
-    return result?['contributes'] is Map
-        ? Map<String, dynamic>.from(result!['contributes'] as Map)
+    return result.data?['contributes'] is Map
+        ? Map<String, dynamic>.from(result.data!['contributes'] as Map)
         : null;
   }
 

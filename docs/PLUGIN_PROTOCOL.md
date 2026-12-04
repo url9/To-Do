@@ -85,13 +85,121 @@ module.exports = {
     return { contributes: {} };
   },
   onEvent: function (event) {
+    var todo = require('todo');
+    // ... use the host API ...
     return { received: event.type };
   }
 };
 ```
 
-Handlers take one JSON object and return JSON. No Dart↔JS callback bridge is
-used, so a failing plugin cannot crash the host.
+Handlers take one JSON object and return JSON. The Dart↔JS boundary is
+synchronous and crash-safe: a plugin never calls Dart directly. It reads a
+snapshot and records **intents** that the host validates and applies after the
+handler returns. A throwing or malformed plugin cannot corrupt host state.
+
+## Host API — `require('todo')`
+
+`require('todo')` always returns the bridge object (in a plain script it is an
+empty stub; the host injects the real bridge before every handler call).
+
+### Version & identifiers
+
+| Member | Returns | Description |
+| --- | --- | --- |
+| `version` | string | Host API version (`1.0.0`). |
+| `unassignedListId()` | string | Sentinel list id for unassigned tasks (usually `''`). |
+| `inboxListId()` | string | Id of the pre-seeded, deletable Inbox list. |
+
+### Read API (synchronous, from snapshot)
+
+Every read returns a plain value cloned from the state snapshot taken at the
+start of the handler call. Within one handler the view is consistent.
+
+| Method | Returns | Description |
+| --- | --- | --- |
+| `allTasks()` | Todo[] | All tasks, including done and unassigned. |
+| `task(id)` | Todo? | Single task by id, or `null`. |
+| `allLists()` | TodoList[] | All user lists, sorted. |
+| `list(id)` | TodoList? | Single list by id, or `null`. |
+| `smart(key)` | Todo[] | Tasks of a smart list: `'myDay'`, `'important'`, `'planned'`, `'tasks'`. |
+| `myDay()` | Todo[] | Shortcut for `smart('myDay')`. |
+| `important()` | Todo[] | Shortcut for `smart('important')`. |
+| `planned()` | Todo[] | Shortcut for `smart('planned')`. |
+| `tasks()` | Todo[] | Shortcut for `smart('tasks')` (unassigned tasks). |
+| `tasksInList(listId)` | Todo[] | Tasks belonging to a specific list. |
+| `settings()` | object | Theme, language and toggles (see below). |
+| `stats()` | object | `streakDays`, `totalTasks`, `openTasks`, `doneTasks`. |
+
+Smart lists are views, not storage: a task created from `myDay()` is still
+unassigned and appears in both "My Day" and "Tasks" until tomorrow.
+
+A `Todo` object has: `id`, `title`, `note`, `category`, `priority` (`low`/`normal`/`high` weight), `done`, `isImportant`, `myDay`, `createdAt`, `dueAt`, `reminderAt`, `repeat`, `steps`, `listId`, `completedAt`, `estimatedMinutes`, `loggedMinutes`, `pluginId`, `meta`.
+
+### Write API (declarative intents)
+
+Write methods do not mutate state immediately. They enqueue an intent that the
+host applies after the handler returns. Each returns `{ op, ok: true }`.
+
+| Method | Intent op | Effect |
+| --- | --- | --- |
+| `addTodo(spec)` | `addTodo` | Create a task. `spec`: `title` (required), `note`, `priority`, `isImportant`, `myDay`, `dueAt`, `reminderAt`, `repeat`, `listId`, `estimatedMinutes`, `pluginId`, `meta`. |
+| `updateTodo(id, patch)` | `updateTodo` | Patch a task. Same keys as `addTodo`; `dueAt`/`reminderAt: null` clears them. |
+| `deleteTodo(id)` | `deleteTodo` | Delete a task. |
+| `toggleTodo(id)` | `toggleTodo` | Toggle completion (recurring tasks spawn the next occurrence). |
+| `toggleImportant(id)` | `toggleImportant` | Toggle the star flag. |
+| `toggleMyDay(id)` | `toggleMyDay` | Toggle "My Day". |
+| `addStep(todoId, title)` | `addStep` | Add a subtask step. |
+| `toggleStep(todoId, stepId)` | `toggleStep` | Toggle a step. |
+| `deleteStep(todoId, stepId)` | `deleteStep` | Remove a step. |
+| `addList(name, opts?)` | `addList` | Create a list. `opts`: `icon`. |
+| `renameList(id, name)` | `renameList` | Rename a list. |
+| `deleteList(id)` | `deleteList` | Delete a list; its tasks become unassigned (land in "Tasks"). |
+| `logMinutes(category, minutes, opts?)` | `logMinutes` | Log focus time. `opts`: `todoId`. |
+| `setThemeMode(value)` | `setThemeMode` | `value`: `light`/`dark`/`system`. |
+| `setLocale(value)` | `setLocale` | `value`: language code, e.g. `zh`/`en`. |
+| `setConfirmBeforeDelete(bool)` | `setConfirmBeforeDelete` | Toggle delete confirmation. |
+| `setWeekStartsOnMonday(bool)` | `setWeekStartsOnMonday` | Set week start. |
+| `setShowEmptySmartLists(bool)` | `setShowEmptySmartLists` | Show/hide empty smart lists. |
+| `setNotificationsEnabled(bool)` | `setNotificationsEnabled` | Toggle task reminders preference. |
+
+Unknown ops, missing required args and failing plugins are ignored by the host.
+A handler's JSON return value is passed back to the caller untouched, so a
+plugin may return its own data alongside the intents it queued.
+
+### Example
+
+```js
+var todo = require('todo');
+
+module.exports = {
+  describe: function () {
+    return { contributes: {} };
+  },
+  // Add a task to both My Day and Tasks, then mark it important.
+  planFocus: function (input) {
+    var title = input.title || 'Focus session';
+    todo.addTodo({
+      title: title,
+      myDay: true,
+      isImportant: true,
+      dueAt: input.dueAt || null,
+      listId: todo.unassignedListId(),
+      meta: { pluginCategory: 'focus' }
+    });
+    var before = todo.myDay().length;
+    return { planned: title, myDayBefore: before };
+  },
+  // Report progress from a snapshot read.
+  progress: function () {
+    var s = todo.stats();
+    return { done: s.doneTasks, open: s.openTasks };
+  }
+};
+```
+
+The host invokes handlers through `AppState.invokePlugin(pluginId, handler,
+payload)`, which applies all queued intents and returns
+`PluginInvokeResult { data, applied, results }`.
 
 ## Install methods
 

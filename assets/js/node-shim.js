@@ -19,7 +19,12 @@ var exports = module.exports;
 var __todoRegistry = {};
 
 function require(id) {
-  if (id === 'todo' && typeof TodoBridge !== 'undefined') return TodoBridge;
+  if (id === 'todo') {
+    var root = typeof globalThis !== 'undefined' ? globalThis : this;
+    if (typeof TodoBridge !== 'undefined') return TodoBridge;
+    if (root && root.TodoBridge) return root.TodoBridge;
+    return {};
+  }
   if (Object.prototype.hasOwnProperty.call(__todoRegistry, id)) return __todoRegistry[id];
   return {};
 }

@@ -33,9 +33,33 @@ domain-specific category in the core app.
 
 - `assets/js/node-shim.js` defines `module`, `exports`, `process`, `require`
   and timer stubs. It is prepended to every plugin script.
-- Handlers receive one JSON object and return JSON. No Dart↔JS callback bridge.
-- `PluginRuntime.invoke` must never throw to callers; failures return null.
+- `assets/js/todo-bridge.js` defines the host API exposed via `require('todo')`.
+  It is injected before the shim. Both assets must be declared in `pubspec.yaml`.
+- Handlers receive one JSON object and return JSON. The Dart↔JS boundary is
+  synchronous and crash-safe: plugins never call Dart directly.
+- Reads are served from a snapshot injected as `__TODO_SNAPSHOT__`; writes are
+  recorded as intents in `__TODO_INTENTS__` and applied by the host afterwards.
+- `PluginRuntime` receives a `snapshotProvider` and an `intentApplier` callback
+  (from `AppState`) so it stays decoupled from the state model.
+- Only whitelisted intent ops may run. Unknown ops, bad args and throwing
+  plugins are ignored; one failure must not stop the rest or crash the host.
+- `PluginRuntime.invoke` must never throw to callers; failures return an empty
+  `PluginInvokeResult`.
 - A malformed installed plugin must be skipped, not crash the app.
+
+## Host API surface (`require('todo')`)
+
+Keep the bridge and `AppState.applyIntent` in sync. Read methods: `version`,
+`unassignedListId()`, `inboxListId()`, `allTasks()`, `task(id)`, `allLists()`,
+`list(id)`, `smart(key)`, `myDay()`, `important()`, `planned()`, `tasks()`,
+`tasksInList(id)`, `settings()`, `stats()`. Write methods (enqueue intents):
+`addTodo`, `updateTodo`, `deleteTodo`, `toggleTodo`, `toggleImportant`,
+`toggleMyDay`, `addStep`, `toggleStep`, `deleteStep`, `addList`, `renameList`,
+`deleteList`, `logMinutes`, `setThemeMode`, `setLocale`,
+`setConfirmBeforeDelete`, `setWeekStartsOnMonday`, `setShowEmptySmartLists`,
+`setNotificationsEnabled`. When adding a host capability to the app, expose a
+matching bridge read/write so plugins can use it too. See
+`docs/PLUGIN_PROTOCOL.md` for the full contract.
 
 ## Install paths
 

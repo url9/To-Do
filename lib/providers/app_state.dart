@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:todo/models/plugin.dart';
 import 'package:todo/models/todo.dart';
 import 'package:todo/services/plugin_manager.dart';
+import 'package:todo/services/plugin_runtime.dart';
 import 'package:todo/services/storage_service.dart';
 import 'package:uuid/uuid.dart';
 
@@ -43,6 +44,15 @@ class AppState extends ChangeNotifier {
   bool _notificationsEnabled = true;
 
   bool _loaded = false;
+
+  PluginRuntime? _pluginRuntime;
+
+  /// Lazily-created bridge runtime. The host injects the snapshot provider and
+  /// intent applier so plugins can read state and request writes declaratively.
+  PluginRuntime get pluginRuntime => _pluginRuntime ??= PluginRuntime(
+        snapshotProvider: pluginSnapshot,
+        intentApplier: applyIntent,
+      );
 
   List<Todo> get todos => List.unmodifiable(_todos);
   List<TodoList> get lists => List.unmodifiable(_lists);
@@ -527,6 +537,22 @@ class AppState extends ChangeNotifier {
 
   PluginManager get pluginManager => _pluginManager;
 
+  /// Invokes a handler on an enabled plugin through the host bridge.
+  ///
+  /// Returns an empty result when the plugin is missing, disabled or fails.
+  Future<PluginInvokeResult> invokePlugin(
+    String pluginId,
+    String handler, [
+    Map<String, dynamic> payload = const <String, dynamic>{},
+  ]) async {
+    for (final record in _plugins) {
+      if (record.manifest.id == pluginId && record.enabled) {
+        return pluginRuntime.invoke(record, handler, payload);
+      }
+    }
+    return const PluginInvokeResult();
+  }
+
   // ---------------------------------------------------------------------------
   // Data import / export
   // ---------------------------------------------------------------------------
@@ -557,5 +583,238 @@ class AppState extends ChangeNotifier {
     _sessions.clear();
     await persist();
     notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Plugin host bridge
+  // ---------------------------------------------------------------------------
+
+  /// A JSON-serializable snapshot of everything a plugin is allowed to read.
+  ///
+  /// Injected into the JS runtime before a plugin handler runs so plugins can
+  /// reason about tasks, lists, smart lists, settings and stats synchronously.
+  /// Smart lists are exposed as ready-made task arrays keyed by [SmartList].
+  Map<String, dynamic> pluginSnapshot() => <String, dynamic>{
+        'tasks': _todos.map((t) => t.toJson()).toList(),
+        'lists': sortedLists.map((l) => l.toJson()).toList(),
+        'smartLists': <String, dynamic>{
+          'myDay': todosForSmartList(SmartList.myDay).map((t) => t.toJson()).toList(),
+          'important': todosForSmartList(SmartList.important).map((t) => t.toJson()).toList(),
+          'planned': todosForSmartList(SmartList.planned).map((t) => t.toJson()).toList(),
+          'tasks': todosForSmartList(SmartList.tasks).map((t) => t.toJson()).toList(),
+        },
+        'unassignedListId': unassignedListId,
+        'inboxListId': inboxListId,
+        'settings': <String, dynamic>{
+          'themeMode': switch (_themeMode) {
+            ThemeMode.light => 'light',
+            ThemeMode.dark => 'dark',
+            ThemeMode.system => 'system',
+          },
+          'language': _locale.languageCode,
+          'confirmBeforeDelete': _confirmBeforeDelete,
+          'weekStartsOnMonday': _weekStartsOnMonday,
+          'showEmptySmartLists': _showEmptySmartLists,
+          'notificationsEnabled': _notificationsEnabled,
+        },
+        'stats': <String, dynamic>{
+          'streakDays': streakDays,
+          'totalTasks': _todos.length,
+          'openTasks': _todos.where((t) => !t.done).length,
+          'doneTasks': _todos.where((t) => t.done).length,
+        },
+      };
+
+  /// Executes a plugin intent against the real state.
+  ///
+  /// Intents are declarative `{op, args}` commands produced by a plugin
+  /// handler. Only known operations run; unknown or malformed intents are
+  /// ignored so one bad plugin can never corrupt state or crash the host.
+  /// Returns true when a known operation was applied.
+  Future<bool> applyIntent(String op, Map<String, dynamic> args) async {
+    if (op.startsWith('set') || op == 'logMinutes') {
+      return _applySettingsIntent(op, args);
+    }
+    if (op == 'addList' || op == 'renameList' || op == 'deleteList') {
+      return _applyListIntent(op, args);
+    }
+    return _applyTaskIntent(op, args);
+  }
+
+  Future<bool> _applyTaskIntent(String op, Map<String, dynamic> args) async {
+    switch (op) {
+      case 'addTodo':
+        final title = args['title'] as String?;
+        if (title == null || title.trim().isEmpty) return false;
+        await addTodo(
+          title: title,
+          note: args['note'] as String? ?? '',
+          priority: _priorityFromKey(args['priority'] as String?),
+          isImportant: args['isImportant'] as bool? ?? false,
+          myDay: args['myDay'] as bool? ?? false,
+          dueAt: _dateFrom(args['dueAt']),
+          reminderAt: _dateFrom(args['reminderAt']),
+          repeat: RepeatRule.fromJson(
+            args['repeat'] is Map ? Map<String, dynamic>.from(args['repeat'] as Map) : null,
+          ),
+          listId: args['listId'] as String? ?? unassignedListId,
+          estimatedMinutes: _intFrom(args['estimatedMinutes']) ?? 0,
+          pluginId: args['pluginId'] as String?,
+          meta: args['meta'] is Map
+              ? Map<String, dynamic>.from(args['meta'] as Map)
+              : const <String, dynamic>{},
+        );
+        return true;
+      case 'updateTodo':
+        return _updateTodoFromIntent(args);
+      case 'deleteTodo':
+      case 'toggleTodo':
+      case 'toggleImportant':
+      case 'toggleMyDay':
+        final id = args['id'] as String?;
+        if (id == null) return false;
+        switch (op) {
+          case 'deleteTodo':
+            await deleteTodo(id);
+          case 'toggleTodo':
+            await toggleTodo(id);
+          case 'toggleImportant':
+            await toggleImportant(id);
+          case 'toggleMyDay':
+            await toggleMyDay(id);
+        }
+        return true;
+      case 'addStep':
+      case 'toggleStep':
+      case 'deleteStep':
+        return _applyStepIntent(op, args);
+      default:
+        return false;
+    }
+  }
+
+  Future<bool> _updateTodoFromIntent(Map<String, dynamic> args) async {
+    final id = args['id'] as String?;
+    if (id == null) return false;
+    final index = _todos.indexWhere((t) => t.id == id);
+    if (index < 0) return false;
+    final current = _todos[index];
+    _todos[index] = current.copyWith(
+      title: args['title'] as String?,
+      note: args['note'] as String?,
+      priority: args['priority'] == null ? null : _priorityFromKey(args['priority'] as String?),
+      isImportant: args['isImportant'] as bool?,
+      myDay: args['myDay'] as bool?,
+      dueAt: args.containsKey('dueAt') ? _dateFrom(args['dueAt']) : null,
+      clearDueAt: args.containsKey('dueAt') && args['dueAt'] == null,
+      reminderAt: args.containsKey('reminderAt') ? _dateFrom(args['reminderAt']) : null,
+      clearReminderAt: args.containsKey('reminderAt') && args['reminderAt'] == null,
+      repeat: args['repeat'] is Map
+          ? RepeatRule.fromJson(Map<String, dynamic>.from(args['repeat'] as Map))
+          : null,
+      listId: args['listId'] as String?,
+      estimatedMinutes: _intFrom(args['estimatedMinutes']),
+    );
+    notifyListeners();
+    await persist();
+    return true;
+  }
+
+  Future<bool> _applyStepIntent(String op, Map<String, dynamic> args) async {
+    final todoId = args['todoId'] as String?;
+    final stepId = args['stepId'] as String?;
+    final title = args['title'] as String?;
+    if (todoId == null) return false;
+    switch (op) {
+      case 'addStep':
+        if (title == null) return false;
+        await addStep(todoId, title);
+      case 'toggleStep':
+        if (stepId == null) return false;
+        await toggleStep(todoId, stepId);
+      case 'deleteStep':
+        if (stepId == null) return false;
+        await deleteStep(todoId, stepId);
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  Future<bool> _applyListIntent(String op, Map<String, dynamic> args) async {
+    final name = args['name'] as String?;
+    final id = args['id'] as String?;
+    switch (op) {
+      case 'addList':
+        if (name == null || name.trim().isEmpty) return false;
+        await addList(name, icon: args['icon'] as String? ?? 'list');
+      case 'renameList':
+        if (id == null || name == null) return false;
+        await renameList(id, name);
+      case 'deleteList':
+        if (id == null) return false;
+        await deleteList(id);
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  Future<bool> _applySettingsIntent(String op, Map<String, dynamic> args) async {
+    if (op == 'logMinutes') {
+      final category = args['category'] as String?;
+      final minutes = _intFrom(args['minutes']);
+      if (category == null || minutes == null) return false;
+      await logMinutes(category, minutes, todoId: args['todoId'] as String?);
+      return true;
+    }
+    final value = args['value'];
+    switch (op) {
+      case 'setThemeMode':
+        if (value is! String) return false;
+        await setThemeMode(_decodeTheme(value));
+      case 'setLocale':
+        if (value is! String) return false;
+        await setLocale(Locale(value));
+      case 'setConfirmBeforeDelete':
+        if (value is! bool) return false;
+        await setConfirmBeforeDelete(value);
+      case 'setWeekStartsOnMonday':
+        if (value is! bool) return false;
+        await setWeekStartsOnMonday(value);
+      case 'setShowEmptySmartLists':
+        if (value is! bool) return false;
+        await setShowEmptySmartLists(value);
+      case 'setNotificationsEnabled':
+        if (value is! bool) return false;
+        await setNotificationsEnabled(value);
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  TodoPriority _priorityFromKey(String? key) => switch (key) {
+        'high' => TodoPriority.high,
+        'low' => TodoPriority.low,
+        _ => TodoPriority.normal,
+      };
+
+  DateTime? _dateFrom(dynamic value) {
+    if (value == null) return null;
+    if (value is String) return DateTime.tryParse(value);
+    return null;
+  }
+
+  int? _intFrom(dynamic value) {
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value);
+    return null;
+  }
+
+  @override
+  void dispose() {
+    _pluginRuntime?.dispose();
+    super.dispose();
   }
 }
