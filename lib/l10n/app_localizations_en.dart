@@ -540,4 +540,29 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get cardLoadFailure => 'Statistics unavailable';
+
+  @override
+  String get boardTitle => 'Board';
+
+  @override
+  String get boardToday => 'Today';
+
+  @override
+  String get boardUpcoming => 'Upcoming';
+
+  @override
+  String get boardDone => 'Done';
+
+  @override
+  String get boardEmpty => 'Nothing here';
+
+  @override
+  String streakShort(int days) {
+    return '${days}d';
+  }
+
+  @override
+  String goalTasksDone(int done, int total) {
+    return '$done/$total done';
+  }
 }

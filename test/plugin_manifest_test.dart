@@ -38,6 +38,31 @@ void main() {
     expect(manifest.tabs.single.id, 'sample');
     expect(manifest.tabs.single.icon, 'bolt');
     expect(manifest.tabs.single.pluginId, 'sample');
+    expect(manifest.tabHandler, isNull);
     expect(jsonEncode(manifest.toJson()), contains('tabs'));
+    expect(jsonEncode(manifest.toJson()), isNot(contains('"tab"')));
+  });
+
+  test('parses the tab handler contribution and round-trips it', () {
+    final json = jsonDecode('''
+    {
+      "name": "todo-sample",
+      "version": "0.2.0",
+      "main": "index.js",
+      "todoPlugin": {
+        "id": "sample",
+        "displayName": { "en": "Sample", "zh": "示例" },
+        "contributes": {
+          "tab": { "handler": "tabView" },
+          "goals": []
+        }
+      }
+    }
+    ''') as Map<String, dynamic>;
+    final manifest = PluginManifest.fromJson(json);
+    expect(manifest.tabHandler, 'tabView');
+    final encoded = jsonEncode(manifest.toJson());
+    expect(encoded, contains('"tab"'));
+    expect(encoded, contains('tabView'));
   });
 }

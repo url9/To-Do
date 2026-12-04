@@ -532,4 +532,29 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get cardLoadFailure => '统计暂不可用';
+
+  @override
+  String get boardTitle => '看板';
+
+  @override
+  String get boardToday => '今日';
+
+  @override
+  String get boardUpcoming => '进行中';
+
+  @override
+  String get boardDone => '已完成';
+
+  @override
+  String get boardEmpty => '空空如也';
+
+  @override
+  String streakShort(int days) {
+    return '$days天';
+  }
+
+  @override
+  String goalTasksDone(int done, int total) {
+    return '完成 $done/$total';
+  }
 }

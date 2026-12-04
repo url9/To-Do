@@ -215,5 +215,29 @@
       }
     }
   },
-  "cardLoadFailure": "Statistics unavailable"
+  "cardLoadFailure": "Statistics unavailable",
+  "boardTitle": "Board",
+  "boardToday": "Today",
+  "boardUpcoming": "Upcoming",
+  "boardDone": "Done",
+  "boardEmpty": "Nothing here",
+  "streakShort": "{days}d",
+  "@streakShort": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "goalTasksDone": "{done}/{total} done",
+  "@goalTasksDone": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  }
 }

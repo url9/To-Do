@@ -78,6 +78,38 @@ Standard npm fields plus a `todoPlugin` section:
   bridge for the live numbers `{ done, total, progress, streakDays }`; `title`
   may contain `{date}`, replaced by the host with the current `M/d`. The
   built-in Statistics Module is exactly such a plugin.
+- `contributes.tab` — `{ "handler": "tabView" }` upgrades the plugin's tab
+  from plain goal cards to live content. The host calls `handler` (no payload)
+  and expects:
+
+  ```json
+  {
+    "goals": [
+      {
+        "id": "exercise",
+        "category": "exercise",
+        "minutes": { "value": 45, "target": 180, "week": [0, 30, 0, 15, 0, 0, 0] },
+        "tasks": { "done": 2, "total": 5 },
+        "streakDays": 3
+      }
+    ],
+    "board": {
+      "columns": [
+        { "id": "today", "tasks": [ { "id": "t1", "title": "Stretch", "done": false, "isImportant": false, "myDay": true, "estimatedMinutes": 15, "loggedMinutes": 0, "dueAt": null, "category": "exercise", "listId": "" } ] },
+        { "id": "upcoming", "tasks": [] },
+        { "id": "done", "tasks": [] }
+      ]
+    }
+  }
+  ```
+
+  `minutes.week` holds the last seven days of logged minutes, oldest first.
+  The host renders one compact card per goal (value/target, progress bar,
+  activity strip, streak badge, `tasks` completion line) and a kanban board
+  from `board.columns`; column `id`s `today`/`upcoming`/`done` are localized
+  by the host, task items are full task JSON so tapping one opens the editor.
+  When the handler fails or returns nothing, the tab falls back to the
+  manifest goal cards.
 
 Categories are free-form strings chosen by the plugin; the core app adds no
 domain-specific categories.

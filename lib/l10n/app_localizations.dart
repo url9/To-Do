@@ -1123,6 +1123,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Statistics unavailable'**
   String get cardLoadFailure;
+
+  /// No description provided for @boardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Board'**
+  String get boardTitle;
+
+  /// No description provided for @boardToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get boardToday;
+
+  /// No description provided for @boardUpcoming.
+  ///
+  /// In en, this message translates to:
+  /// **'Upcoming'**
+  String get boardUpcoming;
+
+  /// No description provided for @boardDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get boardDone;
+
+  /// No description provided for @boardEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing here'**
+  String get boardEmpty;
+
+  /// No description provided for @streakShort.
+  ///
+  /// In en, this message translates to:
+  /// **'{days}d'**
+  String streakShort(int days);
+
+  /// No description provided for @goalTasksDone.
+  ///
+  /// In en, this message translates to:
+  /// **'{done}/{total} done'**
+  String goalTasksDone(int done, int total);
 }
 
 class _AppLocalizationsDelegate

@@ -191,5 +191,29 @@
       }
     }
   },
-  "cardLoadFailure": "统计暂不可用"
+  "cardLoadFailure": "统计暂不可用",
+  "boardTitle": "看板",
+  "boardToday": "今日",
+  "boardUpcoming": "进行中",
+  "boardDone": "已完成",
+  "boardEmpty": "空空如也",
+  "streakShort": "{days}天",
+  "@streakShort": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "goalTasksDone": "完成 {done}/{total}",
+  "@goalTasksDone": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  }
 }

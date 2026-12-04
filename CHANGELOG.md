@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Plugin tabs can now render live content: `contributes.tab.handler` is
+  invoked on every tab visit and drives a compact two-column goal grid
+  (minutes, task completion, 7-day activity strip, streak badge) plus a
+  kanban board (`today` / `upcoming` / `done`) of the plugin's tasks. Tabs
+  without a handler keep the classic full-width goal cards.
+- New localizations for the board columns, streak badge and goal completion
+  line.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added

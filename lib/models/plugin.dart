@@ -167,6 +167,7 @@ class PluginManifest {
     this.goals = const <PluginGoal>[],
     this.actions = const <PluginAction>[],
     this.tabs = const <PluginTab>[],
+    this.tabHandler,
     this.homeCards = const <PluginHomeCard>[],
   });
 
@@ -180,6 +181,10 @@ class PluginManifest {
   final List<PluginGoal> goals;
   final List<PluginAction> actions;
   final List<PluginTab> tabs;
+
+  /// Handler invoked to render the plugin tab's live content (goal grid and
+  /// board). When null the tab falls back to rendering manifest goals only.
+  final String? tabHandler;
   final List<PluginHomeCard> homeCards;
 
   factory PluginManifest.fromJson(Map<String, dynamic> json) {
@@ -208,6 +213,7 @@ class PluginManifest {
           .whereType<Map>()
           .map((e) => PluginTab.fromJson(Map<String, dynamic>.from(e), id))
           .toList(),
+      tabHandler: (contributions['tab'] as Map?)?['handler'] as String?,
       homeCards: (contributions['homeCards'] as List? ?? const <dynamic>[])
           .whereType<Map>()
           .map((e) => PluginHomeCard.fromJson(Map<String, dynamic>.from(e)))
@@ -229,6 +235,8 @@ class PluginManifest {
             'goals': goals.map((g) => g.toJson()).toList(),
             'quickActions': actions.map((a) => a.toJson()).toList(),
             'tabs': tabs.map((t) => t.toJson()).toList(),
+            if (tabHandler != null)
+              'tab': <String, dynamic>{'handler': tabHandler},
             'homeCards': homeCards.map((c) => c.toJson()).toList(),
           },
         },
