@@ -88,7 +88,7 @@ class _AppShellState extends State<AppShell> {
       for (final tab in pluginTabs) tab.title.get(l10n.localeName),
     ];
     final icons = <IconData>[
-      Icons.home_outlined,
+      Icons.home,
       Icons.extension,
       Icons.settings,
       for (final tab in pluginTabs) _pluginIcon(tab.icon),
