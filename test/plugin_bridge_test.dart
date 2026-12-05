@@ -1,4 +1,3 @@
-import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -226,18 +225,6 @@ void main() {
     });
   });
 
-  test('bridge script declares every documented API method', () {
-    final source = File('assets/js/todo-bridge.js').readAsStringSync();
-    for (final method in <String>[
-      'allTasks', 'task', 'allLists', 'list', 'smart', 'myDay', 'important',
-      'planned', 'tasks', 'tasksInList', 'settings', 'stats', 'addTodo',
-      'updateTodo', 'deleteTodo', 'toggleTodo', 'toggleImportant', 'toggleMyDay',
-      'addStep', 'toggleStep', 'deleteStep', 'addList', 'renameList', 'deleteList',
-      'logMinutes', 'setThemeMode', 'setLocale', 'setConfirmBeforeDelete',
-      'setWeekStartsOnMonday', 'setShowEmptySmartLists', 'setNotificationsEnabled',
-      'unassignedListId', 'inboxListId',
-    ]) {
-      expect(source, contains(method), reason: 'bridge missing method: $method');
-    }
-  });
+  // Bridge method/version declarations are validated centrally in
+  // test/bridge_contract_test.dart against assets/bridge/protocol.json.
 }

@@ -158,7 +158,7 @@ to `extension`).
 
 ## index.js
 
-A CommonJS module. `assets/js/node-shim.js` supplies `module`, `exports`,
+A CommonJS module. `assets/bridge/node-shim.js` supplies `module`, `exports`,
 `process`, `require` and timer stubs before the script runs.
 
 ```js

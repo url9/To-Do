@@ -104,22 +104,9 @@ void main() {
     });
   });
 
-  group('bridge API declarations', () {
-    test('todo-bridge.js declares every newly exposed method', () {
-      final bridge = File('assets/js/todo-bridge.js').readAsStringSync();
-      for (final method in <String>[
-        'plugins:',
-        'homeCards:',
-        'todayTasks:',
-        'togglePlugin:',
-        'openSmartList:',
-        'openList:',
-        'openTask:',
-        'clearList:',
-      ]) {
-        expect(bridge, contains(method), reason: 'missing bridge method $method');
-      }
-    });
+  group('built-in plugin API usage', () {
+    // Bridge method/version declarations are validated centrally in
+    // test/bridge_contract_test.dart against assets/bridge/protocol.json.
 
     test('built-in plugin JS uses only the public read API', () {
       final js = File('assets/plugins/stats/index.js').readAsStringSync();

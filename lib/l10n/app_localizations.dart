@@ -1166,10 +1166,16 @@ abstract class AppLocalizations {
   /// **'{done}/{total} done'**
   String goalTasksDone(int done, int total);
 
+  /// No description provided for @noQuickActions.
+  ///
+  /// In en, this message translates to:
+  /// **'No quick actions available'**
+  String get noQuickActions;
+
   /// No description provided for @timelineTitle.
   ///
   /// In en, this message translates to:
-  /// **'Today's timeline'**
+  /// **'Today\'s timeline'**
   String get timelineTitle;
 
   /// No description provided for @timelineEmpty.
@@ -1303,12 +1309,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'December'**
   String get monthDecember;
-
-  /// No description provided for @noQuickActions.
-  ///
-  /// In en, this message translates to:
-  /// **'No quick actions available'**
-  String get noQuickActions;
 }
 
 class _AppLocalizationsDelegate

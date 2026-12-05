@@ -559,6 +559,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get noQuickActions => '暂无快捷操作';
+
+  @override
   String get timelineTitle => '今日时间线';
 
   @override
@@ -628,7 +631,4 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get monthDecember => '12月';
-
-  @override
-  String get noQuickActions => '暂无快捷操作';
 }

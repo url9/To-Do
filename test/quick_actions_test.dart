@@ -101,12 +101,8 @@ void main() {
   });
 
   group('API v2 surface', () {
-    test('bridge version is 2.x and declares openCompose / quickActions', () {
-      final js = File('assets/js/todo-bridge.js').readAsStringSync();
-      expect(js, matches(RegExp(r"version: '2\.\d+\.\d+'")));
-      expect(js, contains('quickActions: function'));
-      expect(js, contains('openCompose: function'));
-    });
+    // Bridge version and method declarations are validated centrally in
+    // test/bridge_contract_test.dart against assets/bridge/protocol.json.
 
     test('quick-actions plugin uses only public v2 API (no private channel)', () {
       final js = File('assets/plugins/quick-actions/index.js').readAsStringSync();

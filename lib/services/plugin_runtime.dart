@@ -4,6 +4,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter_js/flutter_js.dart';
 import 'package:todo/models/plugin.dart';
 
+/// Bridge bundle assets. Kept here so the runtime and the contract tests share
+/// one definition of where the host API lives (assets/bridge/, next to
+/// assets/plugins/). protocol.json is the single source of truth for the API
+/// version and method list; todo-bridge.js is validated against it by tests.
+const String kBridgeDir = 'assets/bridge';
+const String kBridgeAsset = '$kBridgeDir/todo-bridge.js';
+const String kNodeShimAsset = '$kBridgeDir/node-shim.js';
+const String kProtocolAsset = '$kBridgeDir/protocol.json';
+
 /// Result of invoking a plugin handler.
 ///
 /// [data] is the handler's JSON return value. [applied] reports how many host
@@ -61,8 +70,8 @@ class PluginRuntime {
     Map<String, dynamic> payload = const <String, dynamic>{},
   ]) async {
     try {
-      final shim = await _loadAsset('assets/js/node-shim.js');
-      final bridge = await _loadAsset('assets/js/todo-bridge.js');
+      final shim = await _loadAsset(kNodeShimAsset);
+      final bridge = await _loadAsset(kBridgeAsset);
       final source = await _source(record);
 
       final snapshot = _snapshotProvider?.call() ?? const <String, dynamic>{};

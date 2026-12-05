@@ -1,7 +1,7 @@
 ---
 description: Plugin manifest schema, Node-compatible runtime and install rules. Apply when editing plugin services.
 alwaysApply: false
-paths: lib/services/plugin_*.dart,docs/PLUGIN_PROTOCOL.md
+paths: lib/services/plugin_*.dart,assets/bridge/README.md
 ---
 
 # Plugin protocol rules
@@ -40,9 +40,9 @@ domain-specific category in the core app.
 
 ## Runtime contract
 
-- `assets/js/node-shim.js` defines `module`, `exports`, `process`, `require`
+- `assets/bridge/node-shim.js` defines `module`, `exports`, `process`, `require`
   and timer stubs. It is prepended to every plugin script.
-- `assets/js/todo-bridge.js` defines the host API exposed via `require('todo')`.
+- `assets/bridge/todo-bridge.js` defines the host API exposed via `require('todo')`.
   It is injected before the shim. Both assets must be declared in `pubspec.yaml`.
 - Handlers receive one JSON object and return JSON. The Dart↔JS boundary is
   synchronous and crash-safe: plugins never call Dart directly.
@@ -72,7 +72,7 @@ intents): `addTodo`, `updateTodo`, `deleteTodo`, `toggleTodo`, `toggleImportant`
 `setNotificationsEnabled`, `togglePlugin`, `openSmartList`, `openList`,
 `openTask`, `openCompose()` (v2), `clearList`. When adding a host capability to
 the app, expose a matching bridge read/write so plugins can use it too. See
-`docs/PLUGIN_PROTOCOL.md` for the full contract.
+`assets/bridge/README.md` for the full contract.
 
 ## Install paths
 

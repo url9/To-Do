@@ -567,6 +567,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get noQuickActions => 'No quick actions available';
+
+  @override
   String get timelineTitle => 'Today\'s timeline';
 
   @override
@@ -636,7 +639,4 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get monthDecember => 'December';
-
-  @override
-  String get noQuickActions => 'No quick actions available';
 }

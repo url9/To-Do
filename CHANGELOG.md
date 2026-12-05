@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1] - 2026-12-05
+
+### Changed
+
+- The bridge bundle now lives in `assets/bridge/` (alongside `assets/plugins/`)
+  instead of `assets/js/`: `todo-bridge.js`, `node-shim.js`, the protocol
+  document (now `assets/bridge/README.md`) and a new `protocol.json`.
+- `protocol.json` is the single source of truth for the host API version and
+  method list. New `test/bridge_contract_test.dart` validates the shipped
+  bridge against it, so API bumps can no longer leave a stale version string
+  or duplicated method list in tests.
+
 ## [0.7.0] - 2026-12-05
 
 ### Added
