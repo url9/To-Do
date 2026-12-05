@@ -108,6 +108,7 @@ class AppState extends ChangeNotifier {
         // module switch is checked both here (reject immediately when off)
         // and continuously by the runtime driver (abort in-flight work).
         fetcher: _fetchThroughGateway,
+        streamer: _streamThroughGateway,
         networkEnabled: () => networkModuleEnabled,
       );
 
@@ -130,6 +131,21 @@ class AppState extends ChangeNotifier {
       status: result.status,
       body: result.body,
       error: result.error,
+    );
+  }
+
+  /// Bridges a JS net.stream() spec to the controlled gateway's chunk stream.
+  Stream<String> _streamThroughGateway(Map<String, dynamic> spec) {
+    final headers = (spec['headers'] as Map?)?.map(
+          (key, value) => MapEntry<String, String>('$key', '$value'),
+        ) ??
+        <String, String>{};
+    return _httpGateway.stream(
+      requestId: '${spec['requestId']}',
+      url: '${spec['url']}',
+      method: '${spec['method'] ?? 'GET'}',
+      headers: headers,
+      body: spec['body'] as String?,
     );
   }
 
@@ -927,7 +943,8 @@ class AppState extends ChangeNotifier {
     if (op == 'startOAuth' || op == 'consumeOAuth') {
       return _applyOAuthIntent(op, args);
     }
-    if (op == 'httpRequest' || op == 'consumeHttp') {
+    if (op == 'httpRequest' || op == 'consumeHttp' ||
+        op == 'netCancel' || op == 'netCancelAll') {
       return _applyHttpIntent(op, args);
     }
     if (op == 'logSession' || op == 'deleteSessionLog') {
@@ -988,6 +1005,16 @@ class AppState extends ChangeNotifier {
       final id = args['requestId'] as String?;
       if (id == null) return false;
       return _httpGateway.consume(id);
+    }
+    if (op == 'netCancelAll') {
+      _httpGateway.cancelAll();
+      return true;
+    }
+    if (op == 'netCancel') {
+      final id = args['requestId'] as String?;
+      if (id == null) return false;
+      _httpGateway.cancel(id);
+      return true;
     }
     final requestId = args['requestId'] as String?;
     final url = args['url'] as String?;

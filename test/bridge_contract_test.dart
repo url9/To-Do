@@ -4,27 +4,28 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo/services/plugin_runtime.dart';
 
-/// Contract tests for the TodoBridge host API.
+/// Contract tests for the TodoBridge host API (v3.0 namespace-only).
 ///
 /// assets/bridge/protocol.json is the single source of truth for the API
-/// version and method list. todo-bridge.js + node-shim.js are the shipped
-/// implementation. These tests keep the two in lockstep so an API bump cannot
-/// leave a stale method list, version string or assertion behind.
+/// version and namespace/method list. todo-bridge.js + node-shim.js are the
+/// shipped implementation. These tests keep the two in lockstep.
 void main() {
   final protocol = jsonDecode(File(kProtocolAsset).readAsStringSync()) as Map<String, dynamic>;
   final bridge = File(kBridgeAsset).readAsStringSync();
   final shim = File(kNodeShimAsset).readAsStringSync();
 
   final version = protocol['version'] as String;
-  final identity = (protocol['identity'] as List).cast<String>();
-  final readMethods = (protocol['readMethods'] as List).cast<String>();
   final intents = (protocol['intents'] as Map).cast<String, String>();
   final namespaces = (protocol['namespaces'] as Map).cast<String, List<dynamic>>();
 
-  group('bridge protocol contract', () {
-    test('protocol.json declares a semantic API version', () {
+  group('bridge protocol contract (3.0)', () {
+    test('protocol.json declares a semantic API version on the v3 line', () {
       expect(version, matches(RegExp(r'^\d+\.\d+\.\d+$')));
-      expect(version.split('.').first, '2', reason: 'bridge is still on the v2 API line');
+      expect(version.split('.').first, '3', reason: 'bridge must be on the v3 API line');
+      expect(protocol.containsKey('readMethods'), isFalse,
+          reason: 'v3 has no flat readMethods; namespaces are the only surface');
+      expect(protocol.containsKey('identity'), isFalse,
+          reason: 'v3 has no flat identity methods; they live under lists');
     });
 
     test('todo-bridge.js version matches protocol.json', () {
@@ -32,25 +33,27 @@ void main() {
           reason: 'bridge version must equal protocol.json version ($version)');
     });
 
-    test('every identity and read method is declared in the bridge', () {
-      for (final method in [...identity, ...readMethods]) {
-        expect(bridge, contains('$method: function'),
-            reason: 'bridge missing read/identity method: $method');
-      }
+    test('every declared namespace exists with its members in the bridge', () {
+      namespaces.forEach((ns, members) {
+        expect(bridge, contains('$ns: {'), reason: 'bridge missing namespace: $ns');
+        for (final member in members) {
+          expect(bridge, contains('$member: function'),
+              reason: 'bridge namespace $ns missing member: $member');
+        }
+      });
     });
 
     test('every intent method and op is declared in the bridge', () {
       intents.forEach((method, op) {
-        // netFetch is produced by the shim's fetch proxy, not a bridge method.
-        if (method == 'netFetch') {
-          expect(shim, contains("op: 'netFetch'"),
-              reason: 'shim fetch must enqueue netFetch intent');
+        // netFetch/netStream are produced by the shim, not bridge methods.
+        if (method == 'netFetch' || method == 'netStream') {
+          expect(shim, contains("op: '$op'"),
+              reason: 'shim must enqueue $op intent');
           return;
         }
-        expect(bridge, contains('$method: function'),
-            reason: 'bridge missing intent method: $method');
+        // netCancel/netCancelAll are produced inside net.* bridge methods.
         expect(bridge, contains("intent('$op'"),
-            reason: 'bridge method $method must enqueue intent op $op');
+            reason: 'bridge must enqueue intent op $op');
       });
     });
 
@@ -58,20 +61,14 @@ void main() {
       expect(intents.values.toSet(), hasLength(intents.length));
     });
 
-    test('every declared namespace exists with its members in the bridge', () {
-      namespaces.forEach((ns, members) {
-        // A namespace is either a fresh object (api.net = {...}) or members
-        // attached onto an existing callable alias (attach(api.tasks, ...)).
-        final declared = bridge.contains('api.$ns = ') || bridge.contains('attach(api.$ns,');
-        expect(declared, isTrue, reason: 'bridge missing namespace: $ns');
-        for (final member in members) {
-          // Members appear either as object-literal keys (`rename: function`)
-          // or as attach() string args (`'all'`).
-          final present = bridge.contains('$member:') || bridge.contains("'$member'");
-          expect(present, isTrue,
-              reason: 'bridge namespace $ns missing member: $member');
-        }
-      });
+    test('flat API is fully removed (no legacy aliases)', () {
+      // A flat method would be defined directly on `api` as a top-level key,
+      // whereas v3 methods all live inside a namespace object (`ns: {`). The
+      // runtime-level absence is asserted in async_bridge_test.dart via Node.
+      expect(bridge, isNot(contains('attach(')),
+          reason: 'v3 must not use the callable-namespace compatibility shim');
+      expect(bridge, contains('global.TodoBridge = api;'),
+          reason: 'bridge must still export the API object');
     });
 
     test('node shim exposes CommonJS essentials', () {
@@ -80,9 +77,13 @@ void main() {
       }
     });
 
-    test('shim routes fetch through the gateway and traps network bypasses', () {
+    test('shim routes all network through the gateway and traps bypasses', () {
       expect(shim, contains('function fetch('), reason: 'shim must define fetch proxy');
-      expect(shim, contains('op: \'netFetch\''), reason: 'fetch must enqueue netFetch');
+      expect(shim, contains("op: 'netFetch'"), reason: 'fetch must enqueue netFetch');
+      expect(shim, contains('function __todoStream('), reason: 'shim must define stream proxy');
+      expect(shim, contains("op: 'netStream'"), reason: 'stream must enqueue netStream');
+      expect(shim, contains('function __todoPushChunk('), reason: 'shim must pump stream chunks');
+      expect(shim, contains('function __todoCancel('), reason: 'shim must support cancel');
       expect(shim, contains('__todoSettle'), reason: 'shim must accept host settlement');
       for (final token in ['XMLHttpRequest', 'EventSource', 'WebSocket', 'sendBeacon']) {
         expect(shim, contains(token), reason: 'shim must trap bypass: $token');
@@ -90,10 +91,12 @@ void main() {
       expect(shim, contains('__todoRunHandler'), reason: 'shim must trap async handler state');
     });
 
-    test('runtime drives async handlers instead of rejecting thenables', () {
+    test('runtime drives async handlers and chunk streams', () {
       final runtime = File('lib/services/plugin_runtime.dart').readAsStringSync();
       expect(runtime, contains('__todoSettle'),
           reason: 'runtime must settle plugin Promises from the host');
+      expect(runtime, contains('__todoPushChunk'),
+          reason: 'runtime must pump stream chunks into JS');
       expect(runtime, contains('executePendingJob'),
           reason: 'runtime must pump the JS microtask queue');
       expect(runtime, contains('xhr: false'),

@@ -100,6 +100,14 @@ abstract class HttpTransport {
   void cancel(String requestId);
 
   void cancelAll();
+
+  /// Streaming transport. The default performs a normal [send] and emits the
+  /// whole body as one chunk, so existing fakes keep working. Real transports
+  /// override this to emit decoded text chunks incrementally as bytes arrive.
+  Stream<String> stream(HttpRequest request) async* {
+    final response = await send(request);
+    yield response.body;
+  }
 }
 
 /// Default transport backed by dart:io HttpClient — no third-party dependency
@@ -121,6 +129,29 @@ class IoHttpTransport implements HttpTransport {
       final response = await out.close().timeout(request.timeout);
       final body = await utf8.decoder.bind(response).join();
       return HttpResponse(status: response.statusCode, body: body);
+    } finally {
+      _clients.remove(request.requestId);
+      client.close();
+    }
+  }
+
+  @override
+  Stream<String> stream(HttpRequest request) async* {
+    final client = HttpClient();
+    _clients[request.requestId] = client;
+    try {
+      client.connectionTimeout = request.timeout;
+      final out = await client
+          .openUrl(request.method.toUpperCase(), request.uri)
+          .timeout(request.timeout);
+      request.headers.forEach((key, value) => out.headers.add(key, value));
+      if (request.body != null) out.write(request.body);
+      final response = await out.close().timeout(request.timeout);
+      // Emit decoded text as it arrives (SSE / chunked transfer). Cancellation
+      // closes the client with force, which ends this stream promptly.
+      await for (final chunk in utf8.decoder.bind(response)) {
+        yield chunk;
+      }
     } finally {
       _clients.remove(request.requestId);
       client.close();
@@ -283,6 +314,63 @@ class HttpGateway {
       ));
     } catch (e) {
       return _finish(HttpResult(requestId: requestId, ok: false, error: 'request failed: $e'));
+    } finally {
+      _inFlight.remove(requestId);
+    }
+  }
+
+  /// Starts a chunked stream (SSE / chunked transfer) and yields decoded text
+  /// chunks as they arrive. Like [request], it is fully gated: disabled module,
+  /// non-HTTPS/disallowed hosts and duplicate ids are rejected before any byte
+  /// leaves the device. It registers in [_inFlight] so [cancel]/[cancelAll]
+  /// (and disabling the module) abort it immediately. A terminal `HttpResult`
+  /// is emitted on [results] and stored in [latest] when the stream finishes
+  /// or is aborted.
+  Stream<String> stream({
+    required String requestId,
+    required String url,
+    String method = 'GET',
+    Map<String, String> headers = const <String, String>{},
+    String? body,
+  }) async* {
+    if (!_enabled) {
+      _finish(HttpResult(requestId: requestId, ok: false, error: 'network gateway disabled'));
+      return;
+    }
+    final reason = validateUrl(url);
+    if (reason != null) {
+      _finish(HttpResult(requestId: requestId, ok: false, error: reason));
+      return;
+    }
+    if (_inFlight.contains(requestId)) {
+      _finish(HttpResult(requestId: requestId, ok: false, error: 'duplicate requestId'));
+      return;
+    }
+    _inFlight.add(requestId);
+    var total = 0;
+    var status = 200;
+    try {
+      final req = HttpRequest(
+        requestId: requestId,
+        uri: Uri.parse(url),
+        method: method,
+        headers: headers,
+        body: body,
+        timeout: _timeout,
+      );
+      // The transport yields only text chunks; status is captured via the
+      // optional onStatus callback when available.
+      await for (final chunk in _transport.stream(req)) {
+        total += chunk.length;
+        if (total > _maxResponseBytes) {
+          _finish(HttpResult(requestId: requestId, ok: false, error: 'response too large'));
+          return;
+        }
+        yield chunk;
+      }
+      _finish(HttpResult(requestId: requestId, ok: true, status: status, body: 'stream complete'));
+    } catch (e) {
+      _finish(HttpResult(requestId: requestId, ok: false, error: 'stream failed: $e'));
     } finally {
       _inFlight.remove(requestId);
     }

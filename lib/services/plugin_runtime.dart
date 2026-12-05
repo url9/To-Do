@@ -59,6 +59,7 @@ class PluginRuntime {
     Future<String> Function(String asset)? assetLoader,
     JavascriptRuntime Function()? runtimeFactory,
     Future<HttpFetchResult> Function(Map<String, dynamic> spec)? fetcher,
+    Stream<String> Function(Map<String, dynamic> spec)? streamer,
     bool Function()? networkEnabled,
     Duration? handlerTimeout,
     Duration? pumpInterval,
@@ -67,6 +68,7 @@ class PluginRuntime {
         _assetLoader = assetLoader,
         _runtimeFactory = runtimeFactory,
         _fetcher = fetcher,
+        _streamer = streamer,
         _networkEnabled = networkEnabled,
         _handlerTimeout = handlerTimeout ?? kHandlerTimeout,
         _pumpInterval = pumpInterval ?? kPumpInterval;
@@ -76,6 +78,7 @@ class PluginRuntime {
   final Future<String> Function(String asset)? _assetLoader;
   final JavascriptRuntime Function()? _runtimeFactory;
   final Future<HttpFetchResult> Function(Map<String, dynamic> spec)? _fetcher;
+  final Stream<String> Function(Map<String, dynamic> spec)? _streamer;
   final bool Function()? _networkEnabled;
   final Duration _handlerTimeout;
   final Duration _pumpInterval;
@@ -142,8 +145,10 @@ __todoRunHandler('$handler', __todoPayload);
             outcomes.add(false);
             continue;
           }
-          // netFetch intents are consumed by the driver, never by AppState.
-          if (item['op'] == 'netFetch') {
+          // netFetch/netStream intents are consumed by the driver, never by
+          // AppState. Cancellation intents are applied by AppState to abort the
+          // real gateway requests.
+          if (item['op'] == 'netFetch' || item['op'] == 'netStream') {
             outcomes.add(true);
             continue;
           }
@@ -206,19 +211,26 @@ __todoRunHandler('$handler', __todoPayload);
         return 'handler timeout';
       }
 
-      // Drain the intent queue for netFetch requests and dispatch new ones.
+      // Drain the intent queue for netFetch/netStream requests and dispatch
+      // new ones. Both are consumed here; neither is applied by AppState.
       final intentsRaw = _runtime.evaluate('JSON.stringify(__TODO_INTENTS__)').stringResult;
       final intents = jsonDecode(intentsRaw);
       if (intents is List) {
         for (final item in intents) {
-          if (item is! Map || item['op'] != 'netFetch') continue;
+          if (item is! Map) continue;
+          final op = item['op'];
+          if (op != 'netFetch' && op != 'netStream') continue;
           final args = item['args'];
           if (args is! Map) continue;
           final spec = Map<String, dynamic>.from(args);
           final requestId = spec['requestId'] as String?;
           if (requestId == null || dispatched.contains(requestId)) continue;
           dispatched.add(requestId);
-          _dispatchFetch(spec, requestId);
+          if (op == 'netFetch') {
+            _dispatchFetch(spec, requestId);
+          } else {
+            _dispatchStream(spec, requestId);
+          }
         }
       }
 
@@ -239,6 +251,34 @@ __todoRunHandler('$handler', __todoPayload);
       (result) => _settleLater(requestId, result.ok, result),
       onError: (Object e) => _settleLater(requestId, false, HttpFetchResult.error('$e')),
     );
+  }
+
+  /// Subscribes to a gateway chunk stream and pushes every decoded chunk into
+  /// the JS async iterator buffer, closing it on done/error. Each injection
+  /// pumps the microtask queue so `for await` advances.
+  void _dispatchStream(Map<String, dynamic> spec, String requestId) {
+    final streamer = _streamer;
+    if (streamer == null) {
+      _pushChunk(requestId, null, true, 'streaming gateway unavailable');
+      return;
+    }
+    try {
+      streamer(spec).listen(
+        (chunk) => _pushChunk(requestId, chunk as String?, false, null),
+        onError: (Object e) => _pushChunk(requestId, null, true, '$e'),
+        onDone: () => _pushChunk(requestId, null, true, null),
+      );
+    } catch (e) {
+      _pushChunk(requestId, null, true, '$e');
+    }
+  }
+
+  void _pushChunk(String requestId, String? chunk, bool done, String? error) {
+    final id = jsonEncode(requestId);
+    final chunkLit = chunk == null ? 'null' : jsonEncode(chunk);
+    final errorLit = error == null ? 'null' : jsonEncode(error);
+    _runtime.evaluate('__todoPushChunk($id, $chunkLit, $done, $errorLit)');
+    _runtime.executePendingJob();
   }
 
   void _settleLater(String requestId, bool ok, HttpFetchResult result) {

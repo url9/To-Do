@@ -1,5 +1,5 @@
 /*
- * Statistics Module (built-in plugin).
+ * Statistics Module (built-in plugin, API v3).
  *
  * Renders the home-screen card using only the public TodoBridge read API —
  * the exact same API any third-party plugin gets. No private channel, no
@@ -8,8 +8,8 @@
  */
 function render() {
   var todo = require('todo');
-  var stats = todo.stats();
-  var todayTasks = todo.todayTasks();
+  var stats = todo.stats.get();
+  var todayTasks = todo.tasks.today();
 
   var total = todayTasks.length;
   var done = 0;

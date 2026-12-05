@@ -108,11 +108,14 @@ void main() {
     // Bridge method/version declarations are validated centrally in
     // test/bridge_contract_test.dart against assets/bridge/protocol.json.
 
-    test('built-in plugin JS uses only the public read API', () {
+    test('built-in plugin JS uses only the public v3 namespace read API', () {
       final js = File('assets/plugins/stats/index.js').readAsStringSync();
       expect(js, contains("require('todo')"));
-      expect(js, contains('todo.stats()'));
-      expect(js, contains('todo.todayTasks()'));
+      expect(js, contains('stats.get()'));
+      expect(js, contains('tasks.today()'));
+      // No legacy flat API.
+      expect(js, isNot(contains('todo.stats()')));
+      expect(js, isNot(contains('todo.todayTasks()')));
     });
   });
 

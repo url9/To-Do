@@ -36,6 +36,12 @@ class FakeTransport implements HttpTransport {
       cancel(id);
     }
   }
+
+  @override
+  Stream<String> stream(HttpRequest request) async* {
+    final response = await send(request);
+    yield response.body;
+  }
 }
 
 void main() {
@@ -162,4 +168,104 @@ void main() {
     expect(result.error, 'https required');
     expect(transport.sent, isEmpty);
   });
+
+  group('chunked stream', () {
+    final chunks = <String>['a', 'b', 'c'];
+
+    test('gateway.stream yields chunks through the transport', () async {
+      final gateway = HttpGateway(transport: StreamingFakeTransport(chunks), enabled: true);
+      final got = <String>[];
+      await for (final chunk in gateway.stream(requestId: 's1', url: 'https://a.com/events')) {
+        got.add(chunk);
+      }
+      expect(got, chunks);
+      expect(gateway.latest['s1']!.ok, isTrue);
+    });
+
+    test('stream is rejected while the module is off', () async {
+      final gateway = HttpGateway(transport: StreamingFakeTransport(chunks));
+      final got = <String>[];
+      await for (final chunk in gateway.stream(requestId: 's2', url: 'https://a.com/events')) {
+        got.add(chunk);
+      }
+      expect(got, isEmpty);
+      expect(gateway.latest['s2']!.error, 'network gateway disabled');
+    });
+
+    test('stream enforces https and allow-list like request', () async {
+      final gateway = HttpGateway(
+        transport: StreamingFakeTransport(chunks),
+        enabled: true,
+        allowedHosts: const <String>['api.example.com'],
+      );
+      final got = <String>[];
+      await for (final c in gateway.stream(requestId: 's3', url: 'http://a.com/x')) {
+        got.add(c);
+      }
+      expect(got, isEmpty);
+      expect(gateway.latest['s3']!.error, 'https required');
+      await for (final c in gateway.stream(requestId: 's4', url: 'https://evil.com/x')) {
+        got.add(c);
+      }
+      expect(gateway.latest['s4']!.error, 'host not allowed');
+    });
+
+    test('disabling the module cancels an in-flight stream', () async {
+      final transport = StreamingFakeTransport(chunks, hold: true);
+      final gateway = HttpGateway(transport: transport, enabled: true);
+      final sub = gateway.stream(requestId: 's5', url: 'https://a.com/events').listen((_) {});
+      await Future<void>.delayed(Duration.zero);
+      expect(transport.started, contains('s5'));
+      gateway.enabled = false;
+      expect(transport.cancelled, contains('s5'));
+      await sub.cancel();
+    });
+  });
+}
+
+/// Emits pre-set text chunks one per event-loop turn; with [hold] it waits for
+/// an explicit [release] so cancellation mid-stream can be tested.
+class StreamingFakeTransport implements HttpTransport {
+  StreamingFakeTransport(this._chunks, {this.hold = false});
+
+  final List<String> _chunks;
+  final bool hold;
+  final List<String> started = <String>[];
+  final List<String> cancelled = <String>[];
+  final Set<String> _stopped = <String>{};
+
+  void release() => _gate?.complete();
+  Completer<void>? _gate;
+
+  @override
+  Future<HttpResponse> send(HttpRequest request) async =>
+      HttpResponse(status: 200, body: _chunks.join());
+
+  @override
+  Stream<String> stream(HttpRequest request) async* {
+    started.add(request.requestId);
+    if (hold) {
+      _gate = Completer<void>();
+      await _gate!.future;
+    }
+    for (final chunk in _chunks) {
+      if (_stopped.contains(request.requestId)) return;
+      await Future<void>.delayed(Duration.zero);
+      yield chunk;
+    }
+  }
+
+  @override
+  void cancel(String requestId) {
+    cancelled.add(requestId);
+    _stopped.add(requestId);
+    _gate?.complete();
+  }
+
+  @override
+  void cancelAll() {
+    for (final id in List<String>.from(started)) {
+      cancel(id);
+    }
+  }
 }

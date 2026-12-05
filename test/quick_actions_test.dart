@@ -100,16 +100,21 @@ void main() {
     });
   });
 
-  group('API v2 surface', () {
-    // Bridge version and method declarations are validated centrally in
+  group('API v3 surface', () {
+    // Bridge version and namespace declarations are validated centrally in
     // test/bridge_contract_test.dart against assets/bridge/protocol.json.
 
-    test('quick-actions plugin uses only public v2 API (no private channel)', () {
+    test('quick-actions plugin uses only public v3 namespace API', () {
       final js = File('assets/plugins/quick-actions/index.js').readAsStringSync();
       expect(js, contains("require('todo')"));
-      expect(js, contains('openCompose()'));
-      expect(js, contains('openSmartList('));
-      expect(js, contains('togglePlugin('));
+      expect(js, contains('nav.openCompose()'));
+      expect(js, contains('nav.openSmartList('));
+      expect(js, contains('stats.logMinutes('));
+      expect(js, contains('plugins.all()'));
+      expect(js, contains('plugins.toggle('));
+      // No legacy flat API (calls must be namespaced, not on the bridge root).
+      expect(js, isNot(contains("require('todo').openCompose()")));
+      expect(js, isNot(contains("todo.togglePlugin(")));
     });
 
     test('snapshot exposes quickActions with pluginId', () {

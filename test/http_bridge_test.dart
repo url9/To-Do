@@ -36,6 +36,12 @@ class FakeTransport implements HttpTransport {
       cancel(id);
     }
   }
+
+  @override
+  Stream<String> stream(HttpRequest request) async* {
+    final response = await send(request);
+    yield response.body;
+  }
 }
 
 void main() {
@@ -154,6 +160,29 @@ void main() {
     expect(gateway.enabled, isFalse);
     expect(state.httpAllowedHosts, <String>['api.example.com']);
     expect(gateway.allowedHosts, <String>['api.example.com']);
+  });
+
+  test('netCancel and netCancelAll abort gateway requests', () async {
+    final transport = FakeTransport();
+    final gateway = HttpGateway(transport: transport);
+    final state = makeState(gateway);
+    await enableNetwork(state);
+
+    await state.applyIntent('httpRequest', <String, dynamic>{
+      'requestId': 'c1',
+      'url': 'https://api.example.com/1',
+    });
+    await state.applyIntent('httpRequest', <String, dynamic>{
+      'requestId': 'c2',
+      'url': 'https://api.example.com/2',
+    });
+    expect(transport.sent, hasLength(2));
+
+    expect(await state.applyIntent('netCancel', <String, dynamic>{'requestId': 'c1'}), isTrue);
+    expect(transport.cancelled, contains('c1'));
+
+    expect(await state.applyIntent('netCancelAll', <String, dynamic>{}), isTrue);
+    expect(transport.cancelled, contains('c2'));
   });
 
   test('consumeHttp removes a stored HTTP result', () async {

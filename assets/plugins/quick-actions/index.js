@@ -1,49 +1,49 @@
 /*
- * Quick Actions (built-in plugin, API v2).
+ * Quick Actions (built-in plugin, API v3).
  *
- * Every shortcut is executed through the public TodoBridge API (v2) — the
- * exact same surface a third-party plugin gets. This proves the host API is
- * sufficient to build the app's own shortcut tray with no private channel.
+ * Every shortcut is executed through the public TodoBridge namespace API (v3)
+ * — the exact same surface a third-party plugin gets. This proves the host API
+ * is sufficient to build the app's own shortcut tray with no private channel.
  */
 function newTask() {
-  require('todo').openCompose();
+  require('todo').nav.openCompose();
   return { ok: true };
 }
 
 function openMyDay() {
-  require('todo').openSmartList('myDay');
+  require('todo').nav.openSmartList('myDay');
   return { ok: true };
 }
 
 function openImportant() {
-  require('todo').openSmartList('important');
+  require('todo').nav.openSmartList('important');
   return { ok: true };
 }
 
 function openPlanned() {
-  require('todo').openSmartList('planned');
+  require('todo').nav.openSmartList('planned');
   return { ok: true };
 }
 
 function openTasks() {
-  require('todo').openSmartList('tasks');
+  require('todo').nav.openSmartList('tasks');
   return { ok: true };
 }
 
 function focus25(input) {
   var minutes = input && input.minutes ? input.minutes : 25;
-  require('todo').logMinutes('focus', minutes);
+  require('todo').stats.logMinutes('focus', minutes);
   return { ok: true, minutes: minutes };
 }
 
 function toggleStats() {
   var todo = require('todo');
-  var list = todo.plugins();
+  var list = todo.plugins.all();
   var enabled = false;
   for (var i = 0; i < list.length; i++) {
     if (list[i].id === 'builtin.stats') enabled = list[i].enabled;
   }
-  todo.togglePlugin('builtin.stats', !enabled);
+  todo.plugins.toggle('builtin.stats', !enabled);
   return { ok: true, enabled: !enabled };
 }
 

@@ -4,16 +4,18 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo/services/plugin_runtime.dart';
 
-/// Verifies the v2.4 async bridge contract by running the shipped shim + bridge
-/// inside Node (which, like QuickJS, has native Promise). This exercises the
-/// real JS source without needing the QuickJS native library in the test VM.
+/// Verifies the v3.0 async bridge by running the shipped shim + bridge inside
+/// Node (which, like QuickJS, has native Promise + async generators). This
+/// exercises the real JS source without needing the QuickJS native library.
 ///
-/// What is asserted:
-///  * fetch() enqueues a netFetch intent instead of opening a socket
+/// Asserted:
+///  * namespace-only API (v3), no flat methods
+///  * fetch() enqueues netFetch instead of opening a socket
 ///  * __todoSettle resolves the Promise with a Response-like value
-///  * Promise.all drives parallel requests through the same proxy
-///  * every network bypass (XHR/WebSocket/EventSource/sendBeacon) throws
-///  * the namespaced API and legacy flat API are both present
+///  * net.batch / Promise.all drive parallel requests through the same proxy
+///  * net.stream yields host-pushed chunks via an async iterator
+///  * cancel rejects in-flight Promises and closes streams
+///  * every network bypass throws
 void main() {
   final shim = File(kNodeShimAsset).readAsStringSync();
   final bridge = File(kBridgeAsset).readAsStringSync();
@@ -31,7 +33,31 @@ void main() {
     return (result.stdout as String).trim();
   }
 
-  group('async bridge (2.4)', () {
+  group('async bridge (3.0)', () {
+    test('API is namespace-only with the v3 version', () {
+      final out = runNode('''
+        console.log(JSON.stringify({
+          version: TodoBridge.version,
+          flat: typeof TodoBridge.allTasks,
+          tasksAll: typeof TodoBridge.tasks.all,
+          netFetch: typeof TodoBridge.net.fetch,
+          netBatch: typeof TodoBridge.net.batch,
+          netStream: typeof TodoBridge.net.stream,
+          netCancel: typeof TodoBridge.net.cancel,
+          authAuthorize: typeof TodoBridge.auth.authorize
+        }));
+      ''');
+      final value = jsonDecode(out) as Map<String, dynamic>;
+      expect(value['version'], '3.0.0');
+      expect(value['flat'], 'undefined', reason: 'flat API must be gone in v3');
+      expect(value['tasksAll'], 'function');
+      expect(value['netFetch'], 'function');
+      expect(value['netBatch'], 'function');
+      expect(value['netStream'], 'function');
+      expect(value['netCancel'], 'function');
+      expect(value['authAuthorize'], 'function');
+    });
+
     test('fetch enqueues a netFetch intent, no socket', () {
       final out = runNode('''
         fetch('https://api.example.com/x', { method: 'POST', body: 'hi' });
@@ -55,7 +81,6 @@ void main() {
             console.log(JSON.stringify({ ok: r.ok, status: r.status, name: j.name }));
           });
         });
-        // Host settles with a JSON body.
         var id = __TODO_INTENTS__[0]['args']['requestId'];
         __todoSettle(id, true, { ok: true, status: 200, body: '{"name":"Ada"}' });
       ''');
@@ -65,12 +90,11 @@ void main() {
       expect(value['name'], 'Ada');
     });
 
-    test('Promise.all drives parallel requests through the same proxy', () {
+    test('net.batch drives parallel requests through the same proxy', () {
       final out = runNode('''
-        var results = [];
-        Promise.all([
-          fetch('https://a.example.com/1'),
-          fetch('https://b.example.com/2')
+        TodoBridge.net.batch([
+          { url: 'https://a.example.com/1' },
+          { url: 'https://b.example.com/2' }
         ]).then(function (rs) {
           console.log(JSON.stringify(rs.map(function (r) { return r.status; })));
         });
@@ -80,6 +104,22 @@ void main() {
         }
       ''');
       expect(jsonDecode(out), <dynamic>[200, 200]);
+    });
+
+    test('net.stream yields host-pushed chunks via async iterator', () {
+      final out = runNode('''
+        var it = TodoBridge.net.stream('https://s.example.com/events');
+        var chunks = [];
+        var collected = (async function () {
+          for await (var c of it) { chunks.push(c); }
+          console.log(JSON.stringify(chunks));
+        })();
+        var id = __TODO_INTENTS__[0]['args']['requestId'];
+        __todoPushChunk(id, 'a', false, null);
+        __todoPushChunk(id, 'b', false, null);
+        __todoPushChunk(id, null, true, null);
+      ''');
+      expect(jsonDecode(out), <dynamic>['a', 'b']);
     });
 
     test('__todoSettleAll rejects every in-flight Promise (module off = local)', () {
@@ -110,6 +150,45 @@ void main() {
       expect(value['pending'], 0, reason: 'no Promise may remain pending after shutdown');
     });
 
+    test('net.cancel rejects the matching in-flight Promise', () {
+      final out = runNode('''
+        var a = fetch('https://a.example.com/1').catch(function (e) { return 'a:' + e.message; });
+        var b = fetch('https://b.example.com/2').catch(function (e) { return 'b:' + e.message; });
+        var id = __TODO_INTENTS__[0]['args']['requestId'];
+        __todoCancel(id);
+        var idB = __TODO_INTENTS__[1]['args']['requestId'];
+        __todoSettle(idB, true, { ok: true, status: 200, body: '' });
+        Promise.all([a, b]).then(function (r) {
+          console.log(JSON.stringify({
+            results: r,
+            pending: Object.keys(__TODO_ASYNC_PENDING__).length
+          }));
+        });
+      ''');
+      final value = jsonDecode(out) as Map<String, dynamic>;
+      final results = value['results'] as List;
+      expect(results[0], 'a:cancelled', reason: 'cancelled request must reject');
+      expect((results[1] as Map<String, dynamic>)['ok'], isTrue,
+          reason: 'other in-flight requests must be untouched');
+      expect(value['pending'], 0, reason: 'no request remains pending after settle');
+    });
+
+    test('cancel closes a stream buffer with an error', () {
+      final out = runNode('''
+        var it = TodoBridge.net.stream('https://s.example.com/x');
+        var err = null;
+        (async function () {
+          try { for await (var c of it) {} }
+          catch (e) { err = e.message; }
+          console.log(JSON.stringify({ err: err }));
+        })();
+        var id = __TODO_INTENTS__[0]['args']['requestId'];
+        __todoCancel(id);
+      ''');
+      final value = jsonDecode(out) as Map<String, dynamic>;
+      expect(value['err'], 'cancelled');
+    });
+
     test('all network bypasses throw', () {
       final out = runNode('''
         var names = ['XMLHttpRequest', 'WebSocket', 'EventSource'];
@@ -127,27 +206,6 @@ void main() {
       expect(jsonDecode(out), containsAll(<String>[
         'XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon',
       ]));
-    });
-
-    test('namespaced API and legacy flat API coexist', () {
-      final out = runNode('''
-        console.log(JSON.stringify({
-          version: TodoBridge.version,
-          flat: typeof TodoBridge.allTasks,
-          tasksAll: typeof TodoBridge.tasks.all,
-          netFetch: typeof TodoBridge.net.fetch,
-          authAuthorize: typeof TodoBridge.auth.authorize,
-          legacyTasksCallable: typeof TodoBridge.tasks
-        }));
-      ''');
-      final value = jsonDecode(out) as Map<String, dynamic>;
-      expect(value['version'], '2.4.0');
-      expect(value['flat'], 'function');
-      expect(value['tasksAll'], 'function');
-      expect(value['netFetch'], 'function');
-      expect(value['authAuthorize'], 'function');
-      // Callable namespace: legacy `tasks(key)` still works.
-      expect(value['legacyTasksCallable'], 'function');
     });
   });
 }

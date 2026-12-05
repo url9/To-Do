@@ -5,6 +5,33 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0] - 2026-12-05
+
+### Changed (BREAKING, Bridge API 3.0.0)
+
+- **Flat bridge API removed.** All plugin-facing methods now live under
+  namespaces only (`tasks`/`lists`/`smart`/`stats`/`settings`/`plugins`/`nav`/
+  `net`/`auth`). Legacy flat methods (`allTasks`, `addTodo`, `httpRequest`,
+  `startOAuth`, `openCompose`, ...) and the callable-namespace compatibility
+  shim are gone. Built-in plugins (stats, quick-actions) migrated to v3 names.
+- Application version advances to 0.12.0; Bridge API advances 2.4.0 -> 3.0.0.
+
+### Added
+
+- **Advanced network primitives** (all through the single gated HttpGateway,
+  subject to HTTPS + host allow-list, timeout, body cap and the module switch):
+  - `net.fetch` — Promise<Response> (already in 2.4).
+  - `net.batch(requests)` — Promise<Response[]>, parallel fan-out with ordered
+    results through the same gateway.
+  - `net.stream(url)` — AsyncIterable<string> for chunked / SSE streams; the
+    host pumps decoded chunks into a QuickJS async iterator.
+  - `net.cancel(id)` / `net.cancelAll()` — abort in-flight fetch/stream work:
+    reject the JS Promise, close the stream and cancel the gateway request.
+- Turning the Network Module off now also closes all streams and rejects every
+  pending Promise (sandbox becomes purely local).
+- Streaming transport added to HttpGateway/HttpTransport (falls back to a
+  single chunk for existing transports).
+
 ## [0.11.0] - 2026-12-05
 
 ### Added
