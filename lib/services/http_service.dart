@@ -2,6 +2,36 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+/// Normalizes a user-entered host for the allow-list.
+///
+/// Accepts a bare host (`api.example.com`), a wildcard prefix (`*.example.com`)
+/// or a pasted URL (`https://api.example.com/path`), and returns the lowercase
+/// hostname with the wildcard stripped, or null when the input is not a valid
+/// host. Subdomains are already covered by [HttpGateway.validateUrl], so the
+/// wildcard is cosmetic. Keeping this pure makes it unit-testable without a
+/// gateway instance.
+String? normalizeHttpHost(String raw) {
+  var value = raw.trim().toLowerCase();
+  if (value.isEmpty) return null;
+  if (value.startsWith('*.')) value = value.substring(2);
+  if (value.contains('://')) {
+    final uri = Uri.tryParse(value);
+    if (uri == null || uri.host.isEmpty) return null;
+    value = uri.host;
+  } else {
+    final slash = value.indexOf('/');
+    if (slash >= 0) value = value.substring(0, slash);
+  }
+  if (value.isEmpty || value.length > 253) return null;
+  final labels = value.split('.');
+  if (labels.isEmpty) return null;
+  for (final label in labels) {
+    if (label.isEmpty || label.length > 63) return null;
+    if (!RegExp(r'^[a-z0-9]([a-z0-9-]*[a-z0-9])?$').hasMatch(label)) return null;
+  }
+  return value;
+}
+
 /// A completed (or failed) plugin HTTP request, exposed to plugins through the
 /// bridge snapshot under `httpResults` and read back with `httpResult(id)`.
 ///
@@ -118,8 +148,10 @@ class IoHttpTransport implements HttpTransport {
 ///  * Off by default. The host flips [enabled] from the `builtin.network`
 ///    plugin's switch; turning it off cancels every in-flight request so a
 ///    disable is immediate and total ("彻底断网").
-///  * HTTPS only, with an optional host allow-list. Plain HTTP and non-allowed
-///    hosts are rejected before any byte leaves the device.
+///  * HTTPS only, with an optional, user-editable host allow-list supplied by
+///    the Network Module's settings. Plain HTTP and non-allowed hosts are
+///    rejected before any byte leaves the device. An empty list means every
+///    HTTPS host is allowed.
 ///  * Per-request timeout and a response body cap bound resource use by an
 ///    untrusted plugin.
 ///
@@ -136,15 +168,30 @@ class HttpGateway {
   })  : _transport = transport ?? IoHttpTransport(),
         _enabled = enabled,
         _allowedHosts = allowedHosts == null
-            ? null
+            ? const <String>[]
             : List.unmodifiable(allowedHosts.map((h) => h.toLowerCase())),
         _timeout = timeout ?? const Duration(seconds: 15),
         _maxResponseBytes = maxResponseBytes;
 
   final HttpTransport _transport;
-  final List<String>? _allowedHosts;
+  List<String> _allowedHosts;
   final Duration _timeout;
   final int _maxResponseBytes;
+
+  /// Hosts permitted by the allow-list. Empty means "no host restriction"
+  /// (HTTPS is still required). Updated at runtime from the settings page;
+  /// normalized to lowercase and deduplicated on write.
+  List<String> get allowedHosts => List<String>.unmodifiable(_allowedHosts);
+
+  set allowedHosts(List<String> hosts) {
+    final normalized = <String>{};
+    for (final host in hosts) {
+      final value = normalizeHttpHost(host);
+      if (value != null) normalized.add(value);
+    }
+    _allowedHosts = List<String>.unmodifiable(normalized);
+  }
+
 
   bool _enabled;
   bool get enabled => _enabled;
@@ -180,7 +227,7 @@ class HttpGateway {
     if (uri == null || uri.host.isEmpty) return 'invalid url';
     if (uri.scheme != 'https') return 'https required';
     final hosts = _allowedHosts;
-    if (hosts != null && hosts.isNotEmpty) {
+    if (hosts.isNotEmpty) {
       final host = uri.host.toLowerCase();
       if (!hosts.any((h) => host == h || host.endsWith('.$h'))) {
         return 'host not allowed';

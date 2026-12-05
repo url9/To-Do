@@ -631,4 +631,34 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get monthDecember => '12月';
+
+  @override
+  String get networkModule => '网络模块';
+
+  @override
+  String get networkAllowList => '域名白名单';
+
+  @override
+  String get networkAllowListHint => '留空则允许所有 HTTPS 域名；填写后仅允许列表中的域名及其子域名。';
+
+  @override
+  String get networkAddHost => '添加域名';
+
+  @override
+  String get networkHostHint => '例如 api.example.com';
+
+  @override
+  String get networkNoHosts => '未设置白名单（允许所有 HTTPS 域名）';
+
+  @override
+  String get networkInvalidHost => '域名格式无效';
+
+  @override
+  String get networkRemoveHost => '移除该域名';
+
+  @override
+  String get networkHostAdded => '已添加域名';
+
+  @override
+  String get networkHostDuplicate => '该域名已在白名单中';
 }

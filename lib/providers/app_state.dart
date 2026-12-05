@@ -59,6 +59,11 @@ class AppState extends ChangeNotifier {
   HttpGateway get httpGateway => _httpGateway;
   StreamSubscription<HttpResult>? _httpSub;
 
+  /// Hosts the user has allowed through the Network Module gateway. Persisted
+  /// in app storage; an empty list means every HTTPS host is allowed.
+  List<String> _httpAllowedHosts = const <String>[];
+  List<String> get httpAllowedHosts => List<String>.unmodifiable(_httpAllowedHosts);
+
   /// Pre-seeded custom list. It is an ordinary list: it can be deleted.
   static const String inboxListId = 'inbox';
 
@@ -187,7 +192,12 @@ class AppState extends ChangeNotifier {
         _weekStartsOnMonday = data['weekStartsOnMonday'] as bool? ?? true;
         _showEmptySmartLists = data['showEmptySmartLists'] as bool? ?? true;
         _notificationsEnabled = data['notificationsEnabled'] as bool? ?? true;
+        final savedHosts = data['httpAllowedHosts'] as List? ?? const <dynamic>[];
+        _httpAllowedHosts = List<String>.unmodifiable(savedHosts.whereType<String>());
       }
+      // Mirror the persisted allow-list onto the gateway before it is opened.
+      _httpGateway.allowedHosts = _httpAllowedHosts;
+
     } catch (_) {
       // Fall back to empty state if persisted data is corrupt.
     }
@@ -255,6 +265,7 @@ class AppState extends ChangeNotifier {
       'weekStartsOnMonday': _weekStartsOnMonday,
       'showEmptySmartLists': _showEmptySmartLists,
       'notificationsEnabled': _notificationsEnabled,
+      'httpAllowedHosts': _httpAllowedHosts,
       'plugins': _plugins.map((p) => p.toJson()).toList(),
     });
   }
@@ -699,6 +710,23 @@ class AppState extends ChangeNotifier {
   /// after any plugin toggle so the gateway can never drift from the UI state.
   void _syncNetworkGateway() {
     _httpGateway.enabled = networkModuleEnabled;
+    _httpGateway.allowedHosts = _httpAllowedHosts;
+  }
+
+  /// Replaces the allow-list. Each host is normalized (lowercase, wildcard
+  /// prefix stripped, URL reduced to its host) and deduplicated; invalid
+  /// entries are dropped. Empty means no host restriction. Persisted and
+  /// mirrored onto the gateway immediately.
+  Future<void> setHttpAllowedHosts(List<String> hosts) async {
+    final normalized = <String>{};
+    for (final host in hosts) {
+      final value = normalizeHttpHost(host);
+      if (value != null) normalized.add(value);
+    }
+    _httpAllowedHosts = List<String>.unmodifiable(normalized.toList()..sort());
+    _httpGateway.allowedHosts = _httpAllowedHosts;
+    notifyListeners();
+    await persist();
   }
 
   Future<void> togglePlugin(String id) async {

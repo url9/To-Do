@@ -125,6 +125,37 @@ void main() {
     expect(transport.cancelled, contains('r3'));
   });
 
+  test('allow-list is persisted, mirrored to gateway, and survives reload', () async {
+    final gateway = HttpGateway(transport: FakeTransport());
+    final state = makeState(gateway);
+    await state.load();
+    expect(state.httpAllowedHosts, isEmpty);
+
+    await state.setHttpAllowedHosts(<String>[' API.Example.com ', '*.other.com', 'bad host']);
+    expect(state.httpAllowedHosts, <String>['api.example.com', 'other.com']);
+    expect(gateway.allowedHosts, state.httpAllowedHosts);
+    expect(gateway.validateUrl('https://api.example.com/x'), isNull);
+    expect(gateway.validateUrl('https://elsewhere.com/x'), 'host not allowed');
+
+    // A fresh state reading the same storage key restores the hosts.
+    final reopened = makeState(HttpGateway(transport: FakeTransport()));
+    await reopened.load();
+    expect(reopened.httpAllowedHosts, <String>['api.example.com', 'other.com']);
+  });
+
+  test('disabling the Network Module keeps the allow-list but closes the gateway', () async {
+    final gateway = HttpGateway(transport: FakeTransport());
+    final state = makeState(gateway);
+    await enableNetwork(state);
+    await state.setHttpAllowedHosts(<String>['api.example.com']);
+    expect(gateway.enabled, isTrue);
+
+    await state.togglePlugin(AppState.networkModuleId);
+    expect(gateway.enabled, isFalse);
+    expect(state.httpAllowedHosts, <String>['api.example.com']);
+    expect(gateway.allowedHosts, <String>['api.example.com']);
+  });
+
   test('consumeHttp removes a stored HTTP result', () async {
     final transport = FakeTransport();
     final gateway = HttpGateway(transport: transport);

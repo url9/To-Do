@@ -3,6 +3,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 import 'package:todo/l10n/app_localizations.dart';
 import 'package:todo/providers/app_state.dart';
+import 'package:todo/services/http_service.dart';
 
 /// Appearance, general behaviour, smart lists, notifications, language, data
 /// and about screen.
@@ -76,6 +77,14 @@ class SettingsScreen extends StatelessWidget {
               ),
             ]),
             const SizedBox(height: 20),
+
+            // Supplied by the Network Module: the section only exists while
+            // that built-in is enabled, so turning the module off removes the
+            // setting from the page entirely.
+            if (state.networkModuleEnabled) ...[
+              _NetworkAllowListSection(state: state),
+              const SizedBox(height: 20),
+            ],
 
             _Section(title: l10n.language, children: [
               SegmentedButton<String>(
@@ -159,6 +168,107 @@ class _VersionText extends StatelessWidget {
         );
       },
     );
+  }
+}
+
+/// Host allow-list editor contributed by the Network Module. Rendered only
+/// while that built-in is enabled; changes are validated client-side through
+/// [normalizeHttpHost] and persisted via [AppState.setHttpAllowedHosts].
+class _NetworkAllowListSection extends StatefulWidget {
+  const _NetworkAllowListSection({required this.state});
+
+  final AppState state;
+
+  @override
+  State<_NetworkAllowListSection> createState() => _NetworkAllowListSectionState();
+}
+
+class _NetworkAllowListSectionState extends State<_NetworkAllowListSection> {
+  final TextEditingController _controller = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _addHost(String raw) async {
+    final l10n = AppLocalizations.of(context);
+    final host = normalizeHttpHost(raw);
+    if (host == null) {
+      setState(() => _error = l10n.networkInvalidHost);
+      return;
+    }
+    if (widget.state.httpAllowedHosts.contains(host)) {
+      setState(() => _error = l10n.networkHostDuplicate);
+      return;
+    }
+    final next = <String>[...widget.state.httpAllowedHosts, host];
+    await widget.state.setHttpAllowedHosts(next);
+    _controller.clear();
+    setState(() => _error = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final hosts = widget.state.httpAllowedHosts;
+
+    return _Section(title: l10n.networkAllowList, children: [
+      Text(l10n.networkAllowListHint,
+          style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant, height: 1.4)),
+      const SizedBox(height: 8),
+      if (hosts.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text(l10n.networkNoHosts,
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+        )
+      else
+        Column(
+          children: [
+            for (final host in hosts)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                leading: const Icon(Icons.public, size: 18),
+                title: Text(host, style: const TextStyle(fontSize: 13)),
+                trailing: IconButton(
+                  icon: const Icon(Icons.close, size: 18),
+                  tooltip: l10n.networkRemoveHost,
+                  onPressed: () => widget.state.setHttpAllowedHosts(
+                    hosts.where((h) => h != host).toList(),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      const SizedBox(height: 4),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _controller,
+              decoration: InputDecoration(
+                hintText: l10n.networkHostHint,
+                isDense: true,
+                border: const OutlineInputBorder(),
+                errorText: _error,
+              ),
+              onSubmitted: _addHost,
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton(
+            onPressed: () => _addHost(_controller.text),
+            child: Text(l10n.networkAddHost),
+          ),
+        ],
+      ),
+    ]);
   }
 }
 

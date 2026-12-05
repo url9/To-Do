@@ -639,4 +639,35 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get monthDecember => 'December';
+
+  @override
+  String get networkModule => 'Network Module';
+
+  @override
+  String get networkAllowList => 'Domain allow-list';
+
+  @override
+  String get networkAllowListHint =>
+      'Leave empty to allow all HTTPS hosts; once set, only the listed hosts and their subdomains are allowed.';
+
+  @override
+  String get networkAddHost => 'Add host';
+
+  @override
+  String get networkHostHint => 'e.g. api.example.com';
+
+  @override
+  String get networkNoHosts => 'No allow-list (all HTTPS hosts allowed)';
+
+  @override
+  String get networkInvalidHost => 'Invalid host';
+
+  @override
+  String get networkRemoveHost => 'Remove host';
+
+  @override
+  String get networkHostAdded => 'Host added';
+
+  @override
+  String get networkHostDuplicate => 'Host is already in the allow-list';
 }

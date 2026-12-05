@@ -1309,6 +1309,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'December'**
   String get monthDecember;
+
+  /// No description provided for @networkModule.
+  ///
+  /// In en, this message translates to:
+  /// **'Network Module'**
+  String get networkModule;
+
+  /// No description provided for @networkAllowList.
+  ///
+  /// In en, this message translates to:
+  /// **'Domain allow-list'**
+  String get networkAllowList;
+
+  /// No description provided for @networkAllowListHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave empty to allow all HTTPS hosts; once set, only the listed hosts and their subdomains are allowed.'**
+  String get networkAllowListHint;
+
+  /// No description provided for @networkAddHost.
+  ///
+  /// In en, this message translates to:
+  /// **'Add host'**
+  String get networkAddHost;
+
+  /// No description provided for @networkHostHint.
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. api.example.com'**
+  String get networkHostHint;
+
+  /// No description provided for @networkNoHosts.
+  ///
+  /// In en, this message translates to:
+  /// **'No allow-list (all HTTPS hosts allowed)'**
+  String get networkNoHosts;
+
+  /// No description provided for @networkInvalidHost.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid host'**
+  String get networkInvalidHost;
+
+  /// No description provided for @networkRemoveHost.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove host'**
+  String get networkRemoveHost;
+
+  /// No description provided for @networkHostAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Host added'**
+  String get networkHostAdded;
+
+  /// No description provided for @networkHostDuplicate.
+  ///
+  /// In en, this message translates to:
+  /// **'Host is already in the allow-list'**
+  String get networkHostDuplicate;
 }
 
 class _AppLocalizationsDelegate

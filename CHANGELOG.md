@@ -5,6 +5,23 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-12-05
+
+### Added
+
+- User-configurable **domain allow-list** for the Network Module, in Settings.
+  The section is contributed by `builtin.network` and only appears while that
+  module is enabled — turning it off removes the setting entirely. Hosts are
+  normalized (lowercase, wildcard/URL reduced to the hostname) and persisted.
+  An empty list allows every HTTPS host; once set, only the listed hosts and
+  their subdomains are permitted. `HttpGateway.allowedHosts` is now updatable
+  at runtime instead of being fixed at construction.
+
+### Fixed
+
+- Network Module description no longer says "authorized plugins"; it now says
+  **enabled plugins** (zh: 已启用的插件), matching the real plugin model.
+
 ## [0.9.0] - 2026-12-05
 
 ### Added

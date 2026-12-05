@@ -39,6 +39,36 @@ class FakeTransport implements HttpTransport {
 }
 
 void main() {
+  group('normalizeHttpHost', () {
+    test('accepts bare host, wildcard and pasted URL, always lowercased', () {
+      expect(normalizeHttpHost('API.Example.COM'), 'api.example.com');
+      expect(normalizeHttpHost('  *.Example.com  '), 'example.com');
+      expect(normalizeHttpHost('https://Api.Example.com/v1?x=1'), 'api.example.com');
+      expect(normalizeHttpHost('example.com/path'), 'example.com');
+    });
+
+    test('rejects malformed hosts', () {
+      expect(normalizeHttpHost(''), isNull);
+      expect(normalizeHttpHost('not a host'), isNull);
+      expect(normalizeHttpHost('-bad.example.com'), isNull);
+      expect(normalizeHttpHost('http://'), isNull);
+    });
+  });
+
+  test('allow-list can be updated at runtime and is normalized', () {
+    final gateway = HttpGateway(transport: FakeTransport());
+    expect(gateway.allowedHosts, isEmpty);
+    gateway.allowedHosts = const <String>[' api.example.com ', '*.API.EXAMPLE.com', 'not a host'];
+    expect(gateway.allowedHosts, <String>['api.example.com']);
+    expect(gateway.validateUrl('https://api.example.com/x'), isNull);
+    expect(gateway.validateUrl('https://sub.api.example.com/x'), isNull);
+    expect(gateway.validateUrl('https://evil.com/x'), 'host not allowed');
+    // Clearing the list removes the restriction (HTTPS still required).
+    gateway.allowedHosts = const <String>[];
+    expect(gateway.validateUrl('https://evil.com/x'), isNull);
+    expect(gateway.validateUrl('http://evil.com/x'), 'https required');
+  });
+
   test('gateway is off by default and rejects every request', () async {
     final transport = FakeTransport();
     final gateway = HttpGateway(transport: transport);

@@ -273,5 +273,15 @@
   "monthSeptember": "September",
   "monthOctober": "October",
   "monthNovember": "November",
-  "monthDecember": "December"
+  "monthDecember": "December",
+  "networkModule": "Network Module",
+  "networkAllowList": "Domain allow-list",
+  "networkAllowListHint": "Leave empty to allow all HTTPS hosts; once set, only the listed hosts and their subdomains are allowed.",
+  "networkAddHost": "Add host",
+  "networkHostHint": "e.g. api.example.com",
+  "networkNoHosts": "No allow-list (all HTTPS hosts allowed)",
+  "networkInvalidHost": "Invalid host",
+  "networkRemoveHost": "Remove host",
+  "networkHostAdded": "Host added",
+  "networkHostDuplicate": "Host is already in the allow-list"
 }

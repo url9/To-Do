@@ -19,3 +19,5 @@ ohos/oh_modules/
 ohos/build/
 ohos/.idea/
 ohos/local.properties
+
+*.apk

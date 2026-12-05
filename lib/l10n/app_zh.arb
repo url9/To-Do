@@ -249,5 +249,15 @@
   "monthSeptember": "9月",
   "monthOctober": "10月",
   "monthNovember": "11月",
-  "monthDecember": "12月"
+  "monthDecember": "12月",
+  "networkModule": "网络模块",
+  "networkAllowList": "域名白名单",
+  "networkAllowListHint": "留空则允许所有 HTTPS 域名；填写后仅允许列表中的域名及其子域名。",
+  "networkAddHost": "添加域名",
+  "networkHostHint": "例如 api.example.com",
+  "networkNoHosts": "未设置白名单（允许所有 HTTPS 域名）",
+  "networkInvalidHost": "域名格式无效",
+  "networkRemoveHost": "移除该域名",
+  "networkHostAdded": "已添加域名",
+  "networkHostDuplicate": "该域名已在白名单中"
 }
