@@ -1369,6 +1369,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Host is already in the allow-list'**
   String get networkHostDuplicate;
+
+  /// No description provided for @edit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit'**
+  String get edit;
+
+  /// No description provided for @addItem.
+  ///
+  /// In en, this message translates to:
+  /// **'New'**
+  String get addItem;
+
+  /// No description provided for @habitsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Daily habits'**
+  String get habitsTitle;
+
+  /// No description provided for @habitsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No habits scheduled today'**
+  String get habitsEmpty;
+
+  /// No description provided for @scheduleTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Schedule'**
+  String get scheduleTitle;
+
+  /// No description provided for @scheduleEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No upcoming events'**
+  String get scheduleEmpty;
+
+  /// No description provided for @fieldRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Required'**
+  String get fieldRequired;
+
+  /// No description provided for @formInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the form'**
+  String get formInvalid;
 }
 
 class _AppLocalizationsDelegate

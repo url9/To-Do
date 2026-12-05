@@ -112,12 +112,31 @@ class PluginRuntime {
       final bridge = await _loadAsset(kBridgeAsset);
       final source = await _source(record);
 
+      final pluginId = record.manifest.id;
       final snapshot = _snapshotProvider?.call() ?? const <String, dynamic>{};
-      final snapshotLiteral = jsonEncode(jsonEncode(snapshot));
+
+      // Storage is per-plugin: strip the full store out of the shared snapshot
+      // and inject ONLY this plugin's document. A plugin can never observe
+      // another plugin's stored data through the bridge.
+      final allStorage = snapshot['pluginStorage'];
+      final storageDoc = allStorage is Map && allStorage[pluginId] is Map
+          ? Map<String, dynamic>.from(allStorage[pluginId] as Map)
+          : <String, dynamic>{};
+      final sandboxSnapshot = Map<String, dynamic>.from(snapshot)
+        ..remove('pluginStorage');
+
+      final snapshotLiteral = jsonEncode(jsonEncode(sandboxSnapshot));
+      // Single-encoded on purpose: storage.get() expects a plain object
+      // literal (typeof === 'object'), unlike the double-encoded snapshot that
+      // the bridge JSON.parse()s once.
+      final storageLiteral = jsonEncode(storageDoc);
+      final pluginIdLiteral = jsonEncode(pluginId);
       final payloadLiteral = jsonEncode(jsonEncode(payload));
 
       final code = '''
 var __TODO_SNAPSHOT__ = $snapshotLiteral;
+var __TODO_PLUGIN_ID__ = $pluginIdLiteral;
+var __TODO_STORAGE__ = $storageLiteral;
 var __TODO_INTENTS__ = [];
 $bridge
 $shim
@@ -159,10 +178,14 @@ __todoRunHandler('$handler', __todoPayload);
             continue;
           }
           try {
-            final applied = await _intentApplier(
-              op,
-              args is Map ? Map<String, dynamic>.from(args) : <String, dynamic>{},
-            );
+            final appliedArgs = args is Map
+                ? Map<String, dynamic>.from(args)
+                : <String, dynamic>{};
+            // The caller identity is owned by the host, never by the plugin:
+            // a forged/spoofed __pluginId in args is overwritten here so a
+            // handler cannot write into another plugin's storage slot.
+            appliedArgs['__pluginId'] = pluginId;
+            final applied = await _intentApplier(op, appliedArgs);
             outcomes.add(applied);
           } catch (_) {
             outcomes.add(false);

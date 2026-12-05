@@ -114,7 +114,7 @@ void main() {
       expect(js, contains('plugins.toggle('));
       // No legacy flat API (calls must be namespaced, not on the bridge root).
       expect(js, isNot(contains("require('todo').openCompose()")));
-      expect(js, isNot(contains("todo.togglePlugin(")));
+      expect(js, isNot(contains('todo.togglePlugin(')));
     });
 
     test('snapshot exposes quickActions with pluginId', () {

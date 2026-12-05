@@ -5,6 +5,27 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0] - 2026-12-05
+
+### Added (Bridge API 3.1.0, non-breaking)
+
+- **Per-plugin persistent storage** (`storage` namespace): `storage.get()`,
+  `storage.put(document)` and `storage.remove()`. Each plugin owns one isolated
+  JSON document, injected per-invocation as `__TODO_STORAGE__` (a clone on
+  read); writes go through `storagePut` / `storageRemove` intents. The host
+  stamps the caller id so a plugin cannot touch another plugin's slot, and
+  enforces a 64KB encoded-size cap. Documents persist across reloads, app-data
+  import/export and plugin uninstall (a reinstall recovers the data).
+- **Generic declarative form sheet** rendered by the host from a plugin-supplied
+  definition. Supports `text`, `textarea`, `number`, `time`, `date`, `enum`,
+  `weekday` and `icon` fields with required-field validation. A shared host icon
+  registry backs both the form `icon` picker and quick-action icons.
+- **Three optional plugin tab sections**: `habits` (today's checklist with
+  toggle + edit), `schedule` (date-grouped time blocks with add/delete) and
+  `goalsEditor` (edit-goals entry). All labels, categories and handlers come
+  from the plugin; the host renders generically and hard-codes no domain names.
+- Application version advances to 0.13.0; Bridge API advances 3.0.0 -> 3.1.0.
+
 ## [0.12.0] - 2026-12-05
 
 ### Changed (BREAKING, Bridge API 3.0.0)

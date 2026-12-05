@@ -259,5 +259,13 @@
   "networkInvalidHost": "域名格式无效",
   "networkRemoveHost": "移除该域名",
   "networkHostAdded": "已添加域名",
-  "networkHostDuplicate": "该域名已在白名单中"
+  "networkHostDuplicate": "该域名已在白名单中",
+  "edit": "编辑",
+  "addItem": "新增",
+  "habitsTitle": "每日任务",
+  "habitsEmpty": "今天还没有每日任务",
+  "scheduleTitle": "日程",
+  "scheduleEmpty": "还没有日程",
+  "fieldRequired": "必填",
+  "formInvalid": "请检查表单"
 }

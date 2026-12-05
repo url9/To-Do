@@ -661,4 +661,28 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get networkHostDuplicate => '该域名已在白名单中';
+
+  @override
+  String get edit => '编辑';
+
+  @override
+  String get addItem => '新增';
+
+  @override
+  String get habitsTitle => '每日任务';
+
+  @override
+  String get habitsEmpty => '今天还没有每日任务';
+
+  @override
+  String get scheduleTitle => '日程';
+
+  @override
+  String get scheduleEmpty => '还没有日程';
+
+  @override
+  String get fieldRequired => '必填';
+
+  @override
+  String get formInvalid => '请检查表单';
 }

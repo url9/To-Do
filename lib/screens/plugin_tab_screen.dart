@@ -4,6 +4,8 @@ import 'package:todo/l10n/app_localizations.dart';
 import 'package:todo/models/plugin.dart';
 import 'package:todo/models/todo.dart';
 import 'package:todo/providers/app_state.dart';
+import 'package:todo/widgets/plugin_form_sheet.dart';
+import 'package:todo/widgets/plugin_icons.dart';
 import 'package:todo/widgets/section_header.dart';
 import 'package:todo/widgets/todo_editor_sheet.dart';
 
@@ -106,6 +108,37 @@ class _TabContentState extends State<_TabContent> {
 
   void _bump() => setState(() => _reloadToken++);
 
+  /// Two-phase declarative form flow: invoke getHandler with a `{kind,...}`
+  /// payload to obtain the form definition, render [PluginFormSheet], then
+  /// invoke saveHandler with the collected `values`. The host never interprets
+  /// field semantics — the plugin owns kinds, labels and validation meaning.
+  Future<void> _openForm(
+    BuildContext context, {
+    required String? getHandler,
+    required String? saveHandler,
+    required Map<String, dynamic> basePayload,
+  }) async {
+    if (getHandler == null || saveHandler == null) return;
+    final state = context.read<AppState>();
+    final defResult = await state.invokePlugin(
+      widget.record.manifest.id, getHandler, basePayload);
+    final definition = defResult.data;
+    if (definition == null || !context.mounted) return;
+    final values = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => PluginFormSheet(definition: definition),
+    );
+    if (values == null) return;
+    await state.invokePlugin(
+      widget.record.manifest.id,
+      saveHandler,
+      <String, dynamic>{...basePayload, 'values': values},
+    );
+    _bump();
+  }
+
   PluginGoal _goalFor(Map<String, dynamic> row, AppLocalizations l10n) {
     final id = row['id'] as String? ?? '';
     for (final goal in widget.goals) {
@@ -165,6 +198,15 @@ class _TabContentState extends State<_TabContent> {
         final calendar = data['calendar'] is Map
             ? Map<String, dynamic>.from(data['calendar'] as Map)
             : null;
+        final habits = data['habits'] is Map
+            ? Map<String, dynamic>.from(data['habits'] as Map)
+            : null;
+        final schedule = data['schedule'] is Map
+            ? Map<String, dynamic>.from(data['schedule'] as Map)
+            : null;
+        final goalsEditor = data['goalsEditor'] is Map
+            ? Map<String, dynamic>.from(data['goalsEditor'] as Map)
+            : null;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -206,6 +248,22 @@ class _TabContentState extends State<_TabContent> {
                     ),
                 ],
               ),
+            if (goalsEditor != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.edit_outlined, size: 16),
+                  label: Text(l10n.edit),
+                  onPressed: () => _openForm(
+                    context,
+                    getHandler: goalsEditor['getHandler'] as String?,
+                    saveHandler: goalsEditor['saveHandler'] as String?,
+                    basePayload: <String, dynamic>{
+                      'kind': goalsEditor['kind'] ?? 'goal',
+                    },
+                  ),
+                ),
+              ),
             if (board != null && (board['columns'] as List? ?? const <dynamic>[]).isNotEmpty) ...[
               const SizedBox(height: 18),
               SectionHeader(title: l10n.boardTitle),
@@ -226,6 +284,36 @@ class _TabContentState extends State<_TabContent> {
                 monthLabel: _monthLabel(l10n),
                 onPrev: () => setState(() => _month = DateTime(_month.year, _month.month - 1)),
                 onNext: () => setState(() => _month = DateTime(_month.year, _month.month + 1)),
+              ),
+            ],
+            if (habits != null) ...[
+              const SizedBox(height: 18),
+              SectionHeader(title: l10n.habitsTitle),
+              _HabitsSection(
+                record: widget.record,
+                section: habits,
+                onChanged: _bump,
+                onOpenForm: (payload) => _openForm(
+                  context,
+                  getHandler: habits['editHandler'] as String?,
+                  saveHandler: habits['saveHandler'] as String?,
+                  basePayload: payload,
+                ),
+              ),
+            ],
+            if (schedule != null) ...[
+              const SizedBox(height: 18),
+              SectionHeader(title: l10n.scheduleTitle),
+              _ScheduleSection(
+                record: widget.record,
+                section: schedule,
+                onChanged: _bump,
+                onOpenForm: (payload) => _openForm(
+                  context,
+                  getHandler: schedule['addHandler'] as String?,
+                  saveHandler: schedule['saveHandler'] as String?,
+                  basePayload: payload,
+                ),
               ),
             ],
           ],
@@ -1233,6 +1321,283 @@ class _LogSheetState extends State<_LogSheet> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Daily habits contributed by a plugin: today's checklist with a toggle
+/// (the plugin records the check-in via `checkHandler`) and a per-item edit
+/// button that opens the declarative form flow. All labels/icons come from the
+/// handler; the host never hard-codes a habit or category name.
+class _HabitsSection extends StatelessWidget {
+  const _HabitsSection({
+    required this.record,
+    required this.section,
+    required this.onChanged,
+    required this.onOpenForm,
+  });
+
+  final PluginRecord record;
+  final Map<String, dynamic> section;
+  final VoidCallback onChanged;
+
+  /// Opens the plugin form sheet with `{kind, itemId?}` payload.
+  final Future<void> Function(Map<String, dynamic> payload) onOpenForm;
+
+  List<Map<String, dynamic>> get _today =>
+      (section['today'] as List? ?? const <dynamic>[])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+
+  Future<void> _toggle(BuildContext context, Map<String, dynamic> habit) async {
+    final handler = section['checkHandler'] as String?;
+    if (handler == null) return;
+    final state = context.read<AppState>();
+    await state.invokePlugin(record.manifest.id, handler,
+        <String, dynamic>{'id': habit['id']});
+    onChanged();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final rows = _today;
+    final editKind = section['editKind'] ?? 'habit';
+    final canEdit = section['editHandler'] != null && section['saveHandler'] != null;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        border: Border.all(color: scheme.outline),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: rows.isEmpty
+          ? Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Text(l10n.habitsEmpty,
+                  style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+            )
+          : Column(
+              children: [
+                for (final habit in rows)
+                  _HabitRow(
+                    habit: habit,
+                    canEdit: canEdit,
+                    onToggle: () => _toggle(context, habit),
+                    onEdit: () => onOpenForm(<String, dynamic>{
+                      'kind': editKind,
+                      'itemId': habit['id'],
+                    }),
+                  ),
+              ],
+            ),
+    );
+  }
+}
+
+class _HabitRow extends StatelessWidget {
+  const _HabitRow({
+    required this.habit,
+    required this.canEdit,
+    required this.onToggle,
+    required this.onEdit,
+  });
+
+  final Map<String, dynamic> habit;
+  final bool canEdit;
+  final VoidCallback onToggle;
+  final Future<void> Function() onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final done = habit['done'] == true;
+    final estimate = habit['estimateMinutes'];
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          IconButton(
+            icon: Icon(
+              done ? Icons.check_circle : Icons.radio_button_unchecked,
+              color: done ? scheme.primary : scheme.onSurfaceVariant,
+            ),
+            onPressed: onToggle,
+            tooltip: habit['title'] as String?,
+          ),
+          Icon(pluginIcon(habit['icon'] as String? ?? ''),
+              size: 18, color: scheme.onSurfaceVariant),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  habit['title'] as String? ?? '',
+                  style: TextStyle(
+                    fontSize: 13,
+                    decoration: done ? TextDecoration.lineThrough : null,
+                    color: done ? scheme.onSurfaceVariant : scheme.onSurface,
+                  ),
+                ),
+                if (estimate is num)
+                  Text('$estimate min',
+                      style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+              ],
+            ),
+          ),
+          if (canEdit)
+            IconButton(
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              onPressed: () => onEdit(),
+              tooltip: AppLocalizations.of(context).edit,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Schedule contributed by a plugin: time blocks grouped by date (today and
+/// future), each with an optional delete; a "New" button opens the declarative
+/// add-form flow. Categories are resolved through the handler's `categories`
+/// map so the host stays agnostic of specific category names.
+class _ScheduleSection extends StatelessWidget {
+  const _ScheduleSection({
+    required this.record,
+    required this.section,
+    required this.onChanged,
+    required this.onOpenForm,
+  });
+
+  final PluginRecord record;
+  final Map<String, dynamic> section;
+  final VoidCallback onChanged;
+  final Future<void> Function(Map<String, dynamic> payload) onOpenForm;
+
+  List<Map<String, dynamic>> get _entries =>
+      (section['entries'] as List? ?? const <dynamic>[])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+
+  List<Map<String, dynamic>> get _categories =>
+      (section['categories'] as List? ?? const <dynamic>[])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+
+  String _categoryTitle(String? id) {
+    for (final category in _categories) {
+      if (category['id'] == id) {
+        final title = category['title'];
+        if (title is String && title.isNotEmpty) return title;
+      }
+    }
+    return id ?? '';
+  }
+
+  Future<void> _delete(BuildContext context, Map<String, dynamic> entry) async {
+    final handler = section['deleteHandler'] as String?;
+    if (handler == null) return;
+    final state = context.read<AppState>();
+    await state.invokePlugin(record.manifest.id, handler,
+        <String, dynamic>{'id': entry['id']});
+    onChanged();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final entries = _entries;
+    final addKind = section['addKind'] ?? 'schedule';
+    final canDelete = section['deleteHandler'] != null;
+
+    // Group by date, keep chronological order.
+    final grouped = <String, List<Map<String, dynamic>>>{};
+    for (final entry in entries) {
+      final date = entry['date'] as String? ?? '';
+      grouped.putIfAbsent(date, () => <Map<String, dynamic>>[]).add(entry);
+    }
+    final dates = grouped.keys.toList()..sort();
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        border: Border.all(color: scheme.outline),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (entries.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Text(l10n.scheduleEmpty,
+                  style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+            )
+          else
+            for (final date in dates) ...[
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 2),
+                child: Text(date,
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.primary)),
+              ),
+              for (final entry in grouped[date]!)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 92,
+                      child: Text(
+                        '${entry['startAt'] ?? ''}${entry['endAt'] != null ? '–${entry['endAt']}' : ''}',
+                        style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(entry['title'] as String? ?? '',
+                              style: const TextStyle(fontSize: 13)),
+                          if ((entry['note'] as String? ?? '').isNotEmpty)
+                            Text(entry['note'] as String,
+                                style: TextStyle(
+                                    fontSize: 11, color: scheme.onSurfaceVariant)),
+                          if (_categoryTitle(entry['category'] as String?).isNotEmpty)
+                            Text(_categoryTitle(entry['category'] as String?),
+                                style: TextStyle(
+                                    fontSize: 11, color: scheme.onSurfaceVariant)),
+                        ],
+                      ),
+                    ),
+                    if (canDelete)
+                      IconButton(
+                        icon: const Icon(Icons.close, size: 16),
+                        onPressed: () => _delete(context, entry),
+                        tooltip: l10n.delete,
+                      ),
+                  ],
+                ),
+            ],
+          const SizedBox(height: 6),
+          if (section['addHandler'] != null && section['saveHandler'] != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.add, size: 16),
+                label: Text(l10n.addItem),
+                onPressed: () => onOpenForm(<String, dynamic>{'kind': addKind}),
+              ),
+            ),
+        ],
       ),
     );
   }

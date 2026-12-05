@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:todo/models/plugin.dart';
@@ -79,6 +80,14 @@ class AppState extends ChangeNotifier {
   /// Time-span log: what was done between which hours, one entry per span.
   /// Entries: { id, date, category, startAt, endAt, minutes, note, todoId? }.
   List<Map<String, dynamic>> _sessionLog = <Map<String, dynamic>>[];
+
+  /// Per-plugin persistent storage: one isolated JSON document keyed by plugin
+  /// id. Uninstalling a plugin deliberately leaves its document in place so a
+  /// reinstall recovers the data (localStorage-like semantics). Only the host
+  /// stamps the caller id on writes, so a plugin cannot touch another's slot.
+  Map<String, Map<String, dynamic>> _pluginStorage = <String, Map<String, dynamic>>{};
+  static const int _pluginStorageLimit = 64 * 1024; // per-plugin document cap
+
   ThemeMode _themeMode = ThemeMode.system;
   Locale _locale = const Locale('zh');
 
@@ -227,6 +236,13 @@ class AppState extends ChangeNotifier {
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
+        _pluginStorage = (data['pluginStorage'] as Map? ?? const <String, dynamic>{})
+            .map((key, value) => MapEntry(
+                  '$key',
+                  value is Map
+                      ? Map<String, dynamic>.from(value)
+                      : <String, dynamic>{},
+                ));
         _themeMode = _decodeTheme(data['themeMode'] as String?);
         final language = data['language'] as String? ?? 'zh';
         _locale = Locale(language);
@@ -298,6 +314,7 @@ class AppState extends ChangeNotifier {
       'lists': _lists.map((l) => l.toJson()).toList(),
       'sessions': _sessions,
       'sessionLog': _sessionLog,
+      'pluginStorage': _pluginStorage,
       'themeMode': switch (_themeMode) {
         ThemeMode.light => 'light',
         ThemeMode.dark => 'dark',
@@ -838,6 +855,15 @@ class AppState extends ChangeNotifier {
     // been legitimately deleted. Ensure at least the core lists exist.
     final language = data['language'] as String? ?? 'zh';
     _locale = Locale(language);
+    // Restore plugin storage too, otherwise a subsequent persist() would wipe
+    // the imported documents with the current in-memory (empty) store.
+    _pluginStorage = (data['pluginStorage'] as Map? ?? const <String, dynamic>{})
+        .map((key, value) => MapEntry(
+              '$key',
+              value is Map
+                  ? Map<String, dynamic>.from(value)
+                  : <String, dynamic>{},
+            ));
     await persist();
     notifyListeners();
   }
@@ -931,6 +957,12 @@ class AppState extends ChangeNotifier {
           for (final entry in _httpGateway.latest.entries)
             entry.key: entry.value.toJson(),
         },
+        // Full per-plugin storage. PluginRuntime strips this map and injects
+        // only the calling plugin's own document, so no plugin sees another's.
+        'pluginStorage': <String, dynamic>{
+          for (final entry in _pluginStorage.entries)
+            entry.key: Map<String, dynamic>.from(entry.value),
+        },
       };
 
   /// Executes a plugin intent against the real state.
@@ -940,6 +972,9 @@ class AppState extends ChangeNotifier {
   /// ignored so one bad plugin can never corrupt state or crash the host.
   /// Returns true when a known operation was applied.
   Future<bool> applyIntent(String op, Map<String, dynamic> args) async {
+    if (op == 'storagePut' || op == 'storageRemove') {
+      return _applyStorageIntent(op, args);
+    }
     if (op == 'startOAuth' || op == 'consumeOAuth') {
       return _applyOAuthIntent(op, args);
     }
@@ -965,6 +1000,36 @@ class AppState extends ChangeNotifier {
       return _applyCapabilityIntent(op, args);
     }
     return _applyTaskIntent(op, args);
+  }
+
+  /// Per-plugin storage writes. The caller id is stamped by PluginRuntime
+  /// (host-owned, never plugin-supplied), so a handler cannot write into
+  /// another plugin's document. A document is an entire JSON object; the
+  /// 64KB cap is enforced on its encoded size before persisting.
+  Future<bool> _applyStorageIntent(String op, Map<String, dynamic> args) async {
+    final pluginId = args['__pluginId'] as String?;
+    if (pluginId == null || pluginId.isEmpty) return false;
+    switch (op) {
+      case 'storagePut':
+        final document = args['document'] is Map
+            ? Map<String, dynamic>.from(args['document'] as Map)
+            : null;
+        if (document == null) return false;
+        if (jsonEncode(document).length > _pluginStorageLimit) return false;
+        _pluginStorage = Map<String, Map<String, dynamic>>.of(_pluginStorage)
+          ..[pluginId] = document;
+        notifyListeners();
+        await persist();
+        return true;
+      case 'storageRemove':
+        if (!_pluginStorage.containsKey(pluginId)) return false;
+        _pluginStorage = Map<String, Map<String, dynamic>>.of(_pluginStorage)
+          ..remove(pluginId);
+        notifyListeners();
+        await persist();
+        return true;
+    }
+    return false;
   }
 
   /// OAuth / deep-link capability. `startOAuth` opens the system browser;

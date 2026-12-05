@@ -283,5 +283,13 @@
   "networkInvalidHost": "Invalid host",
   "networkRemoveHost": "Remove host",
   "networkHostAdded": "Host added",
-  "networkHostDuplicate": "Host is already in the allow-list"
+  "networkHostDuplicate": "Host is already in the allow-list",
+  "edit": "Edit",
+  "addItem": "New",
+  "habitsTitle": "Daily habits",
+  "habitsEmpty": "No habits scheduled today",
+  "scheduleTitle": "Schedule",
+  "scheduleEmpty": "No upcoming events",
+  "fieldRequired": "Required",
+  "formInvalid": "Check the form"
 }

@@ -44,11 +44,14 @@ void main() {
           netBatch: typeof TodoBridge.net.batch,
           netStream: typeof TodoBridge.net.stream,
           netCancel: typeof TodoBridge.net.cancel,
-          authAuthorize: typeof TodoBridge.auth.authorize
+          authAuthorize: typeof TodoBridge.auth.authorize,
+          storageGet: typeof TodoBridge.storage.get,
+          storagePut: typeof TodoBridge.storage.put,
+          storageRemove: typeof TodoBridge.storage.remove
         }));
       ''');
       final value = jsonDecode(out) as Map<String, dynamic>;
-      expect(value['version'], '3.0.0');
+      expect(value['version'], '3.1.0');
       expect(value['flat'], 'undefined', reason: 'flat API must be gone in v3');
       expect(value['tasksAll'], 'function');
       expect(value['netFetch'], 'function');
@@ -56,6 +59,34 @@ void main() {
       expect(value['netStream'], 'function');
       expect(value['netCancel'], 'function');
       expect(value['authAuthorize'], 'function');
+      expect(value['storageGet'], 'function');
+      expect(value['storagePut'], 'function');
+      expect(value['storageRemove'], 'function');
+    });
+
+    test('storage read returns an isolated clone and writes are intents', () {
+      final out = runNode('''
+        var __TODO_STORAGE__ = { title: 'Day Tracker', goals: [1, 2] };
+        var doc = TodoBridge.storage.get();
+        doc.goals.push(3);
+        var afterMutation = TodoBridge.storage.get().goals.length;
+        TodoBridge.storage.put({ title: 'v2' });
+        TodoBridge.storage.remove();
+        console.log(JSON.stringify({
+          title: doc.title,
+          afterMutation: afterMutation,
+          intents: __TODO_INTENTS__
+        }));
+      ''');
+      final value = jsonDecode(out) as Map<String, dynamic>;
+      expect(value['title'], 'Day Tracker');
+      // Mutating the returned clone must not affect the injected object.
+      expect(value['afterMutation'], 2);
+      final intents = value['intents'] as List;
+      expect(intents, hasLength(2));
+      expect((intents[0] as Map)['op'], 'storagePut');
+      expect(((intents[0] as Map)['args'] as Map)['document'], {'title': 'v2'});
+      expect((intents[1] as Map)['op'], 'storageRemove');
     });
 
     test('fetch enqueues a netFetch intent, no socket', () {

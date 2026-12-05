@@ -8,8 +8,10 @@
  *
  * API 3.0 is a BREAKING release: the flat method surface is gone. Everything
  * lives under a namespace (tasks/lists/smart/stats/settings/plugins/nav/net/
- * auth). Reads are synchronous clones; writes are intents; net.* async methods
- * return real Promises / AsyncIterables driven by the single host gateway.
+ * auth/storage). Reads are synchronous clones; writes are intents; net.* async
+ * methods return real Promises / AsyncIterables driven by the single host
+ * gateway. API 3.1 adds the storage namespace: one isolated JSON document per
+ * plugin, injected as __TODO_STORAGE__ and written through intents.
  */
 (function (global) {
   if (typeof global.__TODO_INTENTS__ === 'undefined') global.__TODO_INTENTS__ = [];
@@ -63,9 +65,9 @@
   }
 
   var api = {
-    // Host API version. 3.0 is a breaking release: flat methods removed,
-    // namespaces are the only surface, and net.batch/stream/cancel added.
-    version: '3.0.0',
+    // Host API version. 3.0 removed the flat surface; 3.1 adds per-plugin
+    // storage (non-breaking: new namespace + intents only).
+    version: '3.1.0',
 
     // ---- Tasks ------------------------------------------------------------
     tasks: {
@@ -190,6 +192,22 @@
       },
       results: function () { return clone(snapshot().oauthResults || {}); },
       consume: function (requestId) { return intent('consumeOAuth', { requestId: requestId }); }
+    },
+
+    // ---- Per-plugin persistent storage (API 3.1) -------------------------
+    storage: {
+      // The host injects ONLY this plugin's document as __TODO_STORAGE__ (a
+      // plain object literal). Reads return a clone so a plugin cannot mutate
+      // the injected object in place and bypass the intent-based write path.
+      get: function () {
+        var doc = (typeof __TODO_STORAGE__ === 'object' && __TODO_STORAGE__)
+          ? __TODO_STORAGE__ : {};
+        return clone(doc);
+      },
+      // Whole-document replacement. The host enforces the size cap and stamps
+      // the caller identity; a plugin cannot write into another plugin's slot.
+      put: function (document) { return intent('storagePut', { document: document || {} }); },
+      remove: function () { return intent('storageRemove', {}); }
     }
   };
 

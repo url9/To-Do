@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "TodoBridge Host API",
-  "version": "3.0.0",
-  "description": "Single source of truth for the host API exposed to plugins via require('todo'). The API version follows its own semantic-version track, independent of the app version. 3.0 is a BREAKING release: the flat method surface is removed and namespaces are the only interface; it adds advanced network capabilities (net.batch parallel, net.stream chunked/SSE via async iterator, net.cancel/cancelAll) on top of the gateway-backed Promise fetch. All traffic still goes through the single HttpGateway (HTTPS + host allow-list); turning the Network Module off cancels every in-flight request and rejects pending Promises/streams. There is no network bypass (xhr:false, no MethodChannel, no DOM).",
+  "version": "3.1.0",
+  "description": "Single source of truth for the host API exposed to plugins via require('todo'). The API version follows its own semantic-version track, independent of the app version. 3.0 is a BREAKING release: the flat method surface is removed and namespaces are the only interface; it adds advanced network capabilities (net.batch parallel, net.stream chunked/SSE via async iterator, net.cancel/cancelAll) on top of the gateway-backed Promise fetch. All traffic still goes through the single HttpGateway (HTTPS + host allow-list); turning the Network Module off cancels every in-flight request and rejects pending Promises/streams. There is no network bypass (xhr:false, no MethodChannel, no DOM). 3.1 adds per-plugin storage (storage.get/put/remove): one isolated JSON document per plugin, injected per-invocation, written via storagePut/storageRemove intents, host-enforced 64KB cap.",
   "access": {
     "entry": "require('todo')",
     "global": "TodoBridge",
-    "note": "API 3.0 is namespace-only: tasks/lists/smart/stats/settings/plugins/nav/net/auth. Reads are synchronous clones from the injected snapshot; writes are declarative intents applied by the host after the handler returns; net.* async methods return real Promises / AsyncIterables driven by the single gated gateway."
+    "note": "API 3.1 is namespace-only: tasks/lists/smart/stats/settings/plugins/nav/net/auth/storage. Reads are synchronous clones from the injected snapshot; writes are declarative intents applied by the host after the handler returns; net.* async methods return real Promises / AsyncIterables driven by the single gated gateway. Each plugin sees only its own storage document, injected as __TODO_STORAGE__."
   },
   "namespaces": {
     "tasks": ["all", "get", "inList", "today", "add", "update", "remove", "toggle", "toggleImportant", "toggleMyDay", "addStep", "toggleStep", "removeStep"],
@@ -17,7 +17,8 @@
     "plugins": ["all", "homeCards", "quickActions", "toggle"],
     "nav": ["openList", "openTask", "openCompose", "openSmartList", "clearList"],
     "net": ["fetch", "batch", "stream", "result", "results", "consume", "cancel", "cancelAll"],
-    "auth": ["authorize", "result", "results", "consume"]
+    "auth": ["authorize", "result", "results", "consume"],
+    "storage": ["get", "put", "remove"]
   },
   "intents": {
     "addTodo": "addTodo",
@@ -53,6 +54,8 @@
     "netFetch": "netFetch",
     "netStream": "netStream",
     "netCancel": "netCancel",
-    "netCancelAll": "netCancelAll"
+    "netCancelAll": "netCancelAll",
+    "storagePut": "storagePut",
+    "storageRemove": "storageRemove"
   }
 }

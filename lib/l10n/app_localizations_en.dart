@@ -670,4 +670,28 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get networkHostDuplicate => 'Host is already in the allow-list';
+
+  @override
+  String get edit => 'Edit';
+
+  @override
+  String get addItem => 'New';
+
+  @override
+  String get habitsTitle => 'Daily habits';
+
+  @override
+  String get habitsEmpty => 'No habits scheduled today';
+
+  @override
+  String get scheduleTitle => 'Schedule';
+
+  @override
+  String get scheduleEmpty => 'No upcoming events';
+
+  @override
+  String get fieldRequired => 'Required';
+
+  @override
+  String get formInvalid => 'Check the form';
 }

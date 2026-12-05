@@ -181,7 +181,7 @@ synchronous and crash-safe: a plugin never calls Dart directly. It reads a
 snapshot and records **intents** that the host validates and applies after the
 handler returns. A throwing or malformed plugin cannot corrupt host state.
 
-## Host API — `require('todo')` (v3.0)
+## Host API — `require('todo')` (v3.1)
 
 `require('todo')` always returns the bridge object (in a plain script it is an
 empty stub; the host injects the real bridge before every handler call).
@@ -206,8 +206,9 @@ returns; each returns `{ op, ok: true }`.
 | `nav` | `openList`, `openTask`, `openCompose`, `openSmartList`, `clearList` |
 | `net` | `fetch`, `batch`, `stream`, `result`, `results`, `consume`, `cancel`, `cancelAll` |
 | `auth` | `authorize`, `result`, `results`, `consume` |
+| `storage` | `get`, `put`, `remove` (API 3.1) |
 
-The top-level `version` string is the host API version (`3.0.0`), on its own
+The top-level `version` string is the host API version (`3.1.0`), on its own
 semantic-version track independent of the app version.
 
 ### Tasks & lists (namespace `tasks` / `lists`)
@@ -317,6 +318,27 @@ hanging the app. The gateway still enforces HTTPS + the user's host allow-list
 
 Installing plugins from npm is a host action initiated by the user — not
 plugin traffic — and is intentionally out of scope of this gateway.
+
+### Per-plugin storage (namespace `storage`, API 3.1)
+
+A plugin can persist one isolated JSON document across handler calls and app
+restarts. This is the storage primitive behind editable goals/habits/schedules;
+the host stays generic and knows nothing about the data's meaning.
+
+- `todo.storage.get()` — returns a **clone** of this plugin's document (or `{}`
+  on first use). Mutating the result does not write anything.
+- `todo.storage.put(document)` — replaces the whole document via a `storagePut`
+  intent. The host rejects documents whose JSON encoding exceeds **64KB**.
+- `todo.storage.remove()` — clears this plugin's document via a `storageRemove`
+  intent.
+
+Isolation is host-enforced: before each handler the runtime strips the global
+`pluginStorage` map from the snapshot and injects **only the calling plugin's**
+document as `__TODO_STORAGE__`; the caller id is stamped by the host when an
+intent is applied, so a plugin cannot forge `__pluginId` to write another
+plugin's slot. Documents survive reload, app-data import/export and plugin
+uninstall (reinstalling the same plugin recovers its data). Storage is local —
+it uses no network and is unaffected by the Network Module switch.
 
 ### Native OAuth / deep-link (namespace `auth`)
 
