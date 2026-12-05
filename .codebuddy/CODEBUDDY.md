@@ -29,6 +29,10 @@ the root instruction loaded into every session. Scoped rules live in
    Do not run `npm publish`.
 10. **Semantic versioning.** Tags are `vX.Y.Z`, release titles equal the tag,
     and the APK attachment is named `To-Do-vX.Y.Z.apk`.
+11. **Commit version suffix.** Versioned commits end their subject with
+    `(API X.Y, vA.B.C)` when the Bridge API changed, otherwise `(vA.B.C)`.
+    The API number is major.minor with no `v`; the app version is three-part
+    with `v`. See `rules/release-and-ci.md`.
 
 ## Build environment invariants (CPF SDK)
 
@@ -68,4 +72,4 @@ builds and names the APK `To-Do-vX.Y.Z.apk` for attachment to a GitHub release.
 - `rules/theme-and-i18n.md` — monochrome theme and bilingual string rules.
 - `rules/plugin-protocol.md` — manifest schema and Node-compatible runtime.
 - `rules/build-environment.md` — CPF SDK, HOS_SDK_HOME, Gradle mirrors.
-- `rules/release-and-ci.md` — semantic versioning, tags and APK artifacts.
+- `rules/release-and-ci.md` — semantic versioning, tags, APK artifacts and the commit version suffix.

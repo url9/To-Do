@@ -188,7 +188,7 @@ empty stub; the host injects the real bridge before every handler call).
 
 | Member | Returns | Description |
 | --- | --- | --- |
-| `version` | string | Host API version (`2.3.0`). The API follows its own semantic-version track, independent of the app version; 2.1 added the time-span session log, 2.2 added native OAuth / deep-link, 2.3 adds the controlled HTTP gateway (all backwards compatible). |
+| `version` | string | Host API version (`2.4.0`). The API follows its own semantic-version track, independent of the app version; 2.1 added the time-span session log, 2.2 added native OAuth / deep-link, 2.3 added the controlled HTTP gateway, 2.4 adds controlled true-async (`fetch()`/namespaces). All backwards compatible. |
 | `unassignedListId()` | string | Sentinel list id for unassigned tasks (usually `''`). |
 | `inboxListId()` | string | Id of the pre-seeded, deletable Inbox list. |
 
@@ -321,23 +321,69 @@ Installing plugins from npm is a host action initiated by the user in the
 Plugins screen — it is not plugin traffic and is intentionally out of scope
 of this gateway.
 
-### No async: handlers must be synchronous
+### Controlled true-async (2.4)
 
-The QuickJS runtime has **no event loop**: `setTimeout` fires synchronously
-and there is no microtask queue. Consequently:
+Since 2.4 a handler **may be `async`**, and `await` / `Promise` work. The
+runtime is created with `xhr: false`, so flutter_js's native fetch/XHR
+polyfills are never loaded — Promise comes from QuickJS itself. The network
+primitive is a **gateway-backed `fetch`** (global `fetch`, or `todo.net.fetch`),
+whose implementation never opens a socket:
 
-- Handlers must be plain synchronous functions. `await`, `Promise`, `fetch`,
-  `setInterval` and `queueMicrotask` are **trapped in the sandbox** and throw
-  immediately with a clear error instead of hanging or silently returning
-  `{}`. An `async` handler (which returns a thenable) is also rejected by the
-  runtime.
-- Long-running work is modelled as **intent → later read from snapshot**: fire
-  `httpRequest`/`startOAuth` in one handler, then read `httpResult`/`oauthResult`
-  in a subsequent handler invocation. Never block or await inside a handler.
+```js
+var todo = require('todo');
+module.exports.load = async function () {
+  var res = await todo.net.fetch('https://api.example.com/me',
+                                 { headers: { Authorization: 'Bearer ...' } });
+  if (!res.ok) return { error: res.status };
+  var data = await res.json();
+  return { name: data.name };
+};
+```
 
-Unknown ops, missing required args and failing plugins are ignored by the host.
-A handler's JSON return value is passed back to the caller untouched, so a
-plugin may return its own data alongside the intents it queued.
+`fetch(url, opts)` returns a real `Promise<Response>` with `ok`, `status`,
+`body`, `text()` and `json()`. Internally it enqueues a `netFetch` intent; the
+host performs it through the **single** `HttpGateway` and settles the Promise.
+Everything the gateway enforces still applies (module switch, HTTPS +
+allow-list, timeout, body cap). `Promise.all([fetch(a), fetch(b)])` runs
+requests in parallel through the same gateway.
+
+**Permissions stay welded to the gateway.** There is no bypass:
+
+- `XMLHttpRequest`, `WebSocket`, `EventSource` and `navigator.sendBeacon` are
+  replaced with traps — QuickJS has no DOM, so `Image.src` / `<script>` cannot
+  exist either.
+- JavaScript has no MethodChannel to reach the platform.
+- The runtime disables native fetch/XHR polyfills at construction (`xhr:false`).
+
+Turning the **Network Module off rejects every in-flight Promise** with
+`gateway disabled` and cancels all requests: the sandbox instantly becomes
+purely local. A handler awaiting `fetch()` simply throws (catch it or let the
+host record the error). An upper bound (`kHandlerTimeout`, 30s) prevents a
+handler awaiting a never-settling Promise from hanging the app.
+
+The legacy two-phase API (`httpRequest` / `httpResult` / `startOAuth` /
+`oauthResult`) remains supported for older plugins. Unknown ops, missing
+required args and failing plugins are ignored by the host; a handler's JSON
+return value is passed back untouched.
+
+### Namespaced API (2.4)
+
+A consistent namespace surface is layered on top of the flat methods; the old
+flat names remain as aliases. Names that collide with a flat function (e.g.
+`tasks`, `smart`, `stats`, `plugins`) are themselves callable, so both
+`tasks('tasks')` and `tasks.all()` work:
+
+| Namespace | Members |
+|---|---|
+| `tasks` | `all`, `get`, `inList`, `add`, `update`, `remove`, `toggle` |
+| `lists` | `all`, `get`, `add`, `rename`, `remove` |
+| `smart` | `myDay`, `important`, `planned`, `tasks`, `get` |
+| `stats` | `get`, `sessions`, `logSpan` |
+| `settings` | `get` |
+| `plugins` | `all`, `toggle` |
+| `nav` | `openList`, `openTask`, `openCompose`, `openSmartList` |
+| `net` | `fetch`, `request`, `result`, `results`, `consume` |
+| `auth` | `authorize`, `result`, `results`, `consume` |
 
 ### Example
 

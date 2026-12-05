@@ -5,6 +5,31 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - 2026-12-05
+
+### Added
+
+- **Controlled true-async plugin sandbox** (Bridge API 2.4): plugin handlers
+  may be `async` and use `await`/`Promise`. The runtime is created with
+  `xhr: false`, so flutter_js's native fetch/XHR polyfills never load. The only
+  network primitive is a gateway-backed `fetch()` (also `todo.net.fetch`) that
+  returns a real `Promise<Response>` (`ok`/`status`/`body`/`text()`/`json()`);
+  the host drives it through the single HttpGateway and settles the Promise.
+  `Promise.all` runs parallel requests through that same gateway.
+- **Permissions welded to the gateway**: `XMLHttpRequest`, `WebSocket`,
+  `EventSource` and `navigator.sendBeacon` are trapped; JavaScript has no
+  MethodChannel; QuickJS has no DOM. Turning the Network Module off rejects
+  every in-flight Promise (`gateway disabled`) and cancels all requests, so the
+  sandbox becomes purely local. A 30s handler timeout prevents hangs.
+- **Namespaced Bridge API**: `tasks`/`lists`/`smart`/`stats`/`settings`/
+  `plugins`/`nav`/`net`/`auth`, with consistent verbs; old flat methods stay
+  as callable aliases (colliding namespaces remain callable too).
+
+### Changed
+
+- Bridge API bumped to 2.4.0 (`protocol.json`, `todo-bridge.js`, `node-shim.js`,
+  `assets/bridge/README.md`); contract + async-bridge tests added.
+
 ## [0.10.0] - 2026-12-05
 
 ### Added

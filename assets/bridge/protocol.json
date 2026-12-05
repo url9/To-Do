@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "TodoBridge Host API",
-  "version": "2.3.0",
-  "description": "Single source of truth for the host API exposed to plugins via require('todo'). The API version follows its own semantic-version track, independent of the app version. This file is consumed by the Dart contract tests to validate assets/bridge/todo-bridge.js. The runtime has no async event loop: handlers must be synchronous, and network access goes through the gated httpRequest intent.",
+  "version": "2.4.0",
+  "description": "Single source of truth for the host API exposed to plugins via require('todo'). The API version follows its own semantic-version track, independent of the app version. Since 2.4 the sandbox supports controlled true-async: fetch() returns a real Promise driven by the single gated HttpGateway; all URLs are HTTPS+allow-list checked and turning the Network Module off rejects every in-flight Promise. Plugins may use async/await; no network bypass exists (xhr:false, no MethodChannel).",
   "access": {
     "entry": "require('todo')",
     "global": "TodoBridge",
-    "note": "Reads are synchronous clones from the injected snapshot. Writes enqueue a declarative intent applied by the host after the handler returns."
+    "note": "Reads are synchronous clones from the injected snapshot. Writes enqueue a declarative intent applied by the host after the handler returns. 2.4 adds namespaces (tasks/lists/smart/stats/settings/plugins/nav/net/auth) and a Promise-returning fetch."
   },
   "identity": ["unassignedListId", "inboxListId"],
   "readMethods": [
@@ -33,6 +33,17 @@
     "httpResult",
     "httpResults"
   ],
+  "namespaces": {
+    "tasks": ["all", "get", "inList", "add", "update", "remove", "toggle"],
+    "lists": ["all", "get", "add", "rename", "remove"],
+    "smart": ["myDay", "important", "planned", "tasks", "get"],
+    "stats": ["get", "sessions", "logSpan"],
+    "settings": ["get"],
+    "plugins": ["all", "toggle"],
+    "nav": ["openList", "openTask", "openCompose", "openSmartList"],
+    "net": ["fetch", "request", "result", "results", "consume"],
+    "auth": ["authorize", "result", "results", "consume"]
+  },
   "intents": {
     "addTodo": "addTodo",
     "updateTodo": "updateTodo",
@@ -64,6 +75,7 @@
     "startOAuth": "startOAuth",
     "consumeOAuth": "consumeOAuth",
     "httpRequest": "httpRequest",
-    "consumeHttp": "consumeHttp"
+    "consumeHttp": "consumeHttp",
+    "netFetch": "netFetch"
   }
 }

@@ -104,7 +104,34 @@ class AppState extends ChangeNotifier {
   PluginRuntime get pluginRuntime => _pluginRuntime ??= PluginRuntime(
         snapshotProvider: pluginSnapshot,
         intentApplier: applyIntent,
+        // Every plugin fetch() is driven through this single gateway. The
+        // module switch is checked both here (reject immediately when off)
+        // and continuously by the runtime driver (abort in-flight work).
+        fetcher: _fetchThroughGateway,
+        networkEnabled: () => networkModuleEnabled,
       );
+
+  /// Bridges a JS fetch() spec to the controlled HTTP gateway and maps the
+  /// outcome to a Response-like payload for the Promise in the sandbox.
+  Future<HttpFetchResult> _fetchThroughGateway(Map<String, dynamic> spec) async {
+    final headers = (spec['headers'] as Map?)?.map(
+          (key, value) => MapEntry<String, String>('$key', '$value'),
+        ) ??
+        <String, String>{};
+    final result = await _httpGateway.request(
+      requestId: '${spec['requestId']}',
+      url: '${spec['url']}',
+      method: '${spec['method'] ?? 'GET'}',
+      headers: headers,
+      body: spec['body'] as String?,
+    );
+    return HttpFetchResult(
+      ok: result.ok,
+      status: result.status,
+      body: result.body,
+      error: result.error,
+    );
+  }
 
   List<Todo> get todos => List.unmodifiable(_todos);
   List<TodoList> get lists => List.unmodifiable(_lists);

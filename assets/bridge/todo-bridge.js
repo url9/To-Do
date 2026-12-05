@@ -55,7 +55,9 @@
     // 2.2 adds native OAuth / deep-link: startOAuth intent + oauthResult reads.
     // 2.3 adds the controlled HTTP gateway: httpRequest intent + httpResult
     // reads, gated by the built-in Network Module switch.
-    version: '2.3.0',
+    // 2.4 adds controlled true-async: net.* namespace with a Promise-returning
+    // fetch backed by the gateway, plus namespace aliases for the flat API.
+    version: '2.4.0',
     unassignedListId: function () { return snapshot().unassignedListId != null ? snapshot().unassignedListId : ''; },
     inboxListId: function () { return snapshot().inboxListId || 'inbox'; },
 
@@ -160,7 +162,7 @@
     // Consume a stored OAuth result so its code cannot be replayed.
     consumeOAuth: function (requestId) { return intent('consumeOAuth', { requestId: requestId }); },
 
-    // ---- Controlled HTTP gateway (2.3) -----------------------------------
+    // ---- Controlled HTTP gateway (2.3, legacy) ---------------------------
     // Ask the host to perform an HTTPS request through the controlled gateway.
     // spec: { requestId, url, method?, headers?, body? }. Returns {op, ok:true}
     // immediately; the response is delivered later via httpResult(requestId).
@@ -168,6 +170,73 @@
     httpRequest: function (spec) { return intent('httpRequest', spec || {}); },
     // Consume a stored HTTP result so it cannot be replayed.
     consumeHttp: function (requestId) { return intent('consumeHttp', { requestId: requestId }); }
+  };
+
+  // ---- Namespaced API (2.4) ------------------------------------------------
+  // A cleaner, consistent surface layered on top of the flat methods. To stay
+  // backward compatible, a namespace whose name collides with an existing flat
+  // method is itself a callable function (JS functions are objects): e.g.
+  // `smart(key)` still works AND `smart.tasks()` is available. Reads are
+  // synchronous clones; writes are intents; net.fetch returns a real Promise
+  // driven by the host gateway.
+  function attach(target, name, fn) { target[name] = fn; return fn; }
+
+  // tasks: legacy `tasks(key)` = smart list "tasks"; namespace adds .all/.get/...
+  attach(api.tasks, 'all', function () { return clone(snapshot().tasks || []); });
+  attach(api.tasks, 'get', function (id) { return clone(byId(snapshot().tasks || [], id)); });
+  attach(api.tasks, 'inList', function (listId) { return api.tasksInList(listId); });
+  attach(api.tasks, 'add', function (spec) { return api.addTodo(spec); });
+  attach(api.tasks, 'update', function (id, patch) { return api.updateTodo(id, patch); });
+  attach(api.tasks, 'remove', function (id) { return api.deleteTodo(id); });
+  attach(api.tasks, 'toggle', function (id) { return api.toggleTodo(id); });
+
+  // lists: new namespace object (no flat `lists` method existed).
+  api.lists = {
+    all: function () { return api.allLists(); },
+    get: function (id) { return api.list(id); },
+    add: function (name, opts) { return api.addList(name, opts); },
+    rename: function (id, name) { return api.renameList(id, name); },
+    remove: function (id) { return api.deleteList(id); }
+  };
+  // smart: legacy `smart(key)` preserved; namespace adds named helpers.
+  attach(api.smart, 'myDay', function () { return api.smart('myDay'); });
+  attach(api.smart, 'important', function () { return api.smart('important'); });
+  attach(api.smart, 'planned', function () { return api.smart('planned'); });
+  attach(api.smart, 'tasks', function () { return api.smart('tasks'); });
+  attach(api.smart, 'get', function (key) { return api.smart(key); });
+  // stats: legacy `stats()` preserved; namespace adds get/sessions/logSpan.
+  attach(api.stats, 'get', function () { return api.stats(); });
+  attach(api.stats, 'sessions', function () { return api.sessions(); });
+  attach(api.stats, 'logSpan', function (entry) { return api.logSession(entry); });
+  // settings: legacy `settings()` preserved.
+  attach(api.settings, 'get', function () { return api.settings(); });
+  // plugins: legacy `plugins()` preserved.
+  attach(api.plugins, 'all', function () { return api.plugins(); });
+  attach(api.plugins, 'toggle', function (id, enabled) { return api.togglePlugin(id, enabled); });
+
+  api.nav = {
+    openList: function (id) { return api.openList(id); },
+    openTask: function (id) { return api.openTask(id); },
+    openCompose: function (opts) { return api.openCompose(opts); },
+    openSmartList: function (key) { return api.openSmartList(key); }
+  };
+  // Network: net.fetch delegates to the shim's gateway-backed global fetch,
+  // so there is exactly one proxy to the host gateway.
+  api.net = {
+    fetch: function (url, opts) {
+      if (typeof fetch === 'function') return fetch(url, opts);
+      return intent('netFetch', Object.assign({ url: url }, opts || {}));
+    },
+    request: function (spec) { return api.httpRequest(spec); },
+    result: function (requestId) { return api.httpResult(requestId); },
+    results: function () { return api.httpResults(); },
+    consume: function (requestId) { return api.consumeHttp(requestId); }
+  };
+  api.auth = {
+    authorize: function (spec) { return api.startOAuth(spec); },
+    result: function (requestId) { return api.oauthResult(requestId); },
+    results: function () { return api.oauthResults(); },
+    consume: function (requestId) { return api.consumeOAuth(requestId); }
   };
 
   global.TodoBridge = api;

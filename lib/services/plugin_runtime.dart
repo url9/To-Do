@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -13,6 +14,13 @@ const String kBridgeAsset = '$kBridgeDir/todo-bridge.js';
 const String kNodeShimAsset = '$kBridgeDir/node-shim.js';
 const String kProtocolAsset = '$kBridgeDir/protocol.json';
 
+/// Maximum wall-clock time a single async plugin handler may run. Prevents a
+/// handler that awaits a never-settling Promise from hanging the host.
+const Duration kHandlerTimeout = Duration(seconds: 30);
+
+/// How long the driver waits between microtask pumps while waiting on network.
+const Duration kPumpInterval = Duration(milliseconds: 10);
+
 /// Result of invoking a plugin handler.
 ///
 /// [data] is the handler's JSON return value. [applied] reports how many host
@@ -22,38 +30,65 @@ class PluginInvokeResult {
     this.data,
     this.applied = 0,
     this.results = const <bool>[],
+    this.error,
   });
 
   final Map<String, dynamic>? data;
   final int applied;
   final List<bool> results;
+
+  /// Non-null when the handler threw or timed out. Normal plugins should not
+  /// surface this; it exists so a misbehaving plugin fails loudly.
+  final String? error;
 }
 
 /// Executes plugin JavaScript inside an embedded QuickJS runtime and exposes
 /// the host API through `require('todo')`.
 ///
-/// Plugins stay declarative: handlers receive and return JSON. Reads are
-/// served from an injected snapshot; writes are recorded as intents the host
-/// validates and applies to AppState after the handler returns. A failing
-/// plugin therefore cannot call Dart directly or crash the host.
+/// The runtime is created with `xhr: false`, so flutter_js's native fetch/XHR
+/// polyfills never load — there is no network bypass. Plugins stay declarative
+/// for writes (intents applied by the host after the handler completes), but
+/// since API 2.4 handlers MAY be `async`: a `fetch()` Promise is registered in
+/// JS, the host drives it through the single [HttpGateway], and the result is
+/// injected back with `__todoSettle` while the microtask queue is pumped. A
+/// failing plugin cannot call Dart directly or crash the host.
 class PluginRuntime {
   PluginRuntime({
     Map<String, dynamic> Function()? snapshotProvider,
     Future<bool> Function(String op, Map<String, dynamic> args)? intentApplier,
     Future<String> Function(String asset)? assetLoader,
+    JavascriptRuntime Function()? runtimeFactory,
+    Future<HttpFetchResult> Function(Map<String, dynamic> spec)? fetcher,
+    bool Function()? networkEnabled,
+    Duration? handlerTimeout,
+    Duration? pumpInterval,
   })  : _snapshotProvider = snapshotProvider,
         _intentApplier = intentApplier,
-        _assetLoader = assetLoader;
+        _assetLoader = assetLoader,
+        _runtimeFactory = runtimeFactory,
+        _fetcher = fetcher,
+        _networkEnabled = networkEnabled,
+        _handlerTimeout = handlerTimeout ?? kHandlerTimeout,
+        _pumpInterval = pumpInterval ?? kPumpInterval;
 
   final Map<String, dynamic> Function()? _snapshotProvider;
   final Future<bool> Function(String op, Map<String, dynamic> args)? _intentApplier;
   final Future<String> Function(String asset)? _assetLoader;
+  final JavascriptRuntime Function()? _runtimeFactory;
+  final Future<HttpFetchResult> Function(Map<String, dynamic> spec)? _fetcher;
+  final bool Function()? _networkEnabled;
+  final Duration _handlerTimeout;
+  final Duration _pumpInterval;
 
   Future<String> _loadAsset(String path) =>
       _assetLoader?.call(path) ?? rootBundle.loadString(path);
 
   JavascriptRuntime? _jsRuntime;
-  JavascriptRuntime get _runtime => _jsRuntime ??= getJavascriptRuntime();
+
+  /// Single shared runtime for all plugins. `xhr: false` is THE security
+  /// boundary: no native fetch/XHR polyfill can be loaded into the sandbox.
+  JavascriptRuntime get _runtime => _jsRuntime ??= (_runtimeFactory?.call() ??
+      getJavascriptRuntime(xhr: false));
 
   Future<String> _source(PluginRecord record) async {
     final main = record.manifest.main;
@@ -62,8 +97,8 @@ class PluginRuntime {
     throw const FormatException('Plugin entry file not found');
   }
 
-  /// Calls [handler] on a plugin, applies any host intents it produced, and
-  /// returns the handler result together with intent outcomes.
+  /// Calls [handler] on a plugin, drives any async work to completion, applies
+  /// host intents, and returns the handler result with intent outcomes.
   Future<PluginInvokeResult> invoke(
     PluginRecord record,
     String handler, [
@@ -78,44 +113,38 @@ class PluginRuntime {
       final snapshotLiteral = jsonEncode(jsonEncode(snapshot));
       final payloadLiteral = jsonEncode(jsonEncode(payload));
 
-      // Inject a fresh snapshot, reset the intent queue, then load the bridge
-      // (which defines TodoBridge and captures the snapshot), shim and plugin.
       final code = '''
 var __TODO_SNAPSHOT__ = $snapshotLiteral;
 var __TODO_INTENTS__ = [];
 $bridge
 $shim
 $source
-var __todoPayload = $payloadLiteral;
-var __todoHandler = (typeof module !== 'undefined' && module.exports &&
-  typeof module.exports['$handler'] === 'function')
-  ? module.exports['$handler'] : null;
-var __todoData = __todoHandler ? __todoHandler(JSON.parse(__todoPayload)) : null;
-// Async backstop: an `async` handler returns a thenable even if the global
-// Promise was shadowed by the shim. Reject it loudly instead of silently
-// serialising a Promise to {} and leaving the caller with no result.
-if (__todoData != null && typeof __todoData.then === 'function') {
-  throw new Error('Async plugin handlers are not supported (no event loop). Return a plain value.');
-}
-JSON.stringify({
-  ok: true,
-  data: __todoData != null ? __todoData : null,
-  intents: __TODO_INTENTS__
-});
+var __todoPayload = JSON.parse($payloadLiteral);
+__todoRunHandler('$handler', __todoPayload);
 ''';
-      final result = _runtime.evaluate(code);
-      final raw = result.stringResult;
-      if (raw.trim().isEmpty) return const PluginInvokeResult();
-      final decoded = jsonDecode(raw) as Map<String, dynamic>;
-      final data = decoded['data'];
-      final resultData = data is Map ? Map<String, dynamic>.from(data) : null;
+      _runtime.evaluate(code);
 
-      final rawIntents = decoded['intents'];
+      // Drive async work: pump microtasks, dispatch netFetch intents through
+      // the host's single gateway, settle the JS Promises, repeat until the
+      // handler settles or the safety timeout fires.
+      final error = await _driveAsync();
+
+      // Collect the final handler state and all intents produced.
+      final stateRaw = _runtime.evaluate('JSON.stringify(__TODO_ASYNC_STATE__)').stringResult;
+      final state = jsonDecode(stateRaw) as Map<String, dynamic>;
+      final intentsRaw = _runtime.evaluate('JSON.stringify(__TODO_INTENTS__)').stringResult;
+      final rawIntents = jsonDecode(intentsRaw);
+
       final outcomes = <bool>[];
       if (rawIntents is List && _intentApplier != null) {
         for (final item in rawIntents) {
           if (item is! Map) {
             outcomes.add(false);
+            continue;
+          }
+          // netFetch intents are consumed by the driver, never by AppState.
+          if (item['op'] == 'netFetch') {
+            outcomes.add(true);
             continue;
           }
           final op = item['op'];
@@ -131,19 +160,91 @@ JSON.stringify({
             );
             outcomes.add(applied);
           } catch (_) {
-            // One bad intent must not stop the rest or crash the host.
             outcomes.add(false);
           }
         }
       }
+
+      final data = state['value'];
+      final resultData = data is Map ? Map<String, dynamic>.from(data) : null;
+      final handlerError = error ?? (state['error'] as String?);
       return PluginInvokeResult(
         data: resultData,
         applied: outcomes.length,
         results: outcomes,
+        error: handlerError,
       );
     } catch (_) {
       return const PluginInvokeResult();
     }
+  }
+
+  /// Pumps the QuickJS microtask queue and services network requests until the
+  /// handler settles. Returns an error string on timeout/disable, else null.
+  Future<String?> _driveAsync() async {
+    final deadline = DateTime.now().add(_handlerTimeout);
+    final dispatched = <String>{};
+
+    while (true) {
+      _runtime.executePendingJob();
+
+      final stateRaw = _runtime.evaluate('JSON.stringify(__TODO_ASYNC_STATE__)').stringResult;
+      final state = jsonDecode(stateRaw) as Map<String, dynamic>;
+      if (state['done'] == true) return null;
+
+      // Network module off => abort everything, sandbox goes fully local.
+      final enabled = _networkEnabled?.call() ?? true;
+      if (!enabled) {
+        _runtime.evaluate('__todoSettleAll(false, "gateway disabled")');
+        _runtime.executePendingJob();
+        return 'gateway disabled';
+      }
+
+      if (DateTime.now().isAfter(deadline)) {
+        _runtime.evaluate('__todoSettleAll(false, "handler timeout")');
+        _runtime.executePendingJob();
+        return 'handler timeout';
+      }
+
+      // Drain the intent queue for netFetch requests and dispatch new ones.
+      final intentsRaw = _runtime.evaluate('JSON.stringify(__TODO_INTENTS__)').stringResult;
+      final intents = jsonDecode(intentsRaw);
+      if (intents is List) {
+        for (final item in intents) {
+          if (item is! Map || item['op'] != 'netFetch') continue;
+          final args = item['args'];
+          if (args is! Map) continue;
+          final spec = Map<String, dynamic>.from(args);
+          final requestId = spec['requestId'] as String?;
+          if (requestId == null || dispatched.contains(requestId)) continue;
+          dispatched.add(requestId);
+          _dispatchFetch(spec, requestId);
+        }
+      }
+
+      await Future<void>.delayed(_pumpInterval);
+    }
+  }
+
+  /// Sends one gateway request (fire-and-forget) and injects its outcome back
+  /// into JS as a Promise settlement. A missing fetcher rejects immediately so
+  /// an unconfigured runtime never hangs.
+  void _dispatchFetch(Map<String, dynamic> spec, String requestId) {
+    final fetcher = _fetcher;
+    if (fetcher == null) {
+      _settleLater(requestId, false, HttpFetchResult.error('network gateway unavailable'));
+      return;
+    }
+    fetcher(spec).then(
+      (result) => _settleLater(requestId, result.ok, result),
+      onError: (Object e) => _settleLater(requestId, false, HttpFetchResult.error('$e')),
+    );
+  }
+
+  void _settleLater(String requestId, bool ok, HttpFetchResult result) {
+    final payload = jsonEncode(jsonEncode(result.toJson()));
+    _runtime.evaluate('__todoSettle(${jsonEncode(requestId)}, $ok, $payload)');
+    _runtime.executePendingJob();
   }
 
   /// Loads a plugin module and returns its static `contributes` block.
@@ -158,4 +259,30 @@ JSON.stringify({
     _jsRuntime?.evaluate('close();');
     _jsRuntime = null;
   }
+}
+
+/// Response-like payload handed back to a JS `fetch()` Promise. Mirrors the
+/// subset of the Fetch API the shim exposes: ok/status/body/text()/json().
+class HttpFetchResult {
+  const HttpFetchResult({
+    required this.ok,
+    this.status,
+    this.body,
+    this.error,
+  });
+
+  final bool ok;
+  final int? status;
+  final String? body;
+  final String? error;
+
+  factory HttpFetchResult.error(String message) =>
+      HttpFetchResult(ok: false, error: message);
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'ok': ok,
+        if (status != null) 'status': status,
+        if (body != null) 'body': body,
+        if (error != null) 'error': error,
+      };
 }
