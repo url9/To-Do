@@ -1,0 +1,21 @@
+{
+  "name": "todo-network",
+  "version": "1.0.0",
+  "description": "Built-in controlled network gateway for authorized plugins.",
+  "main": "index.js",
+  "author": "To Do",
+  "todoPlugin": {
+    "id": "builtin.network",
+    "builtin": true,
+    "defaultEnabled": false,
+    "displayName": {
+      "en": "Network Module",
+      "zh": "网络模块"
+    },
+    "description": {
+      "en": "Lets authorized plugins make HTTPS requests through a controlled gateway. Off by default; turning it off instantly cancels all in-flight requests.",
+      "zh": "允许已授权的插件通过受控网关发起 HTTPS 请求。默认关闭；关闭后会立即取消所有在途请求。"
+    },
+    "contributes": {}
+  }
+}

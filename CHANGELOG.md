@@ -5,6 +5,27 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-05
+
+### Added
+
+- Built-in **Network Module** (`builtin.network`, off by default, toggle-only):
+  the single on/off switch for all plugin network traffic. Turning it off
+  instantly cancels every in-flight request ("彻底断网").
+- Controlled HTTP gateway (API 2.3): plugins call `httpRequest({requestId, url,
+  method?, headers?, body?})` and read the outcome later via `httpResult(id)` /
+  `httpResults()`. The gateway is host-side and un-bypassable: HTTPS-only with
+  optional host allow-list, per-request timeout and response body cap, all
+  gated by the Network Module. `consumeHttp` prevents result replay.
+- Code-level no-async backstop: `Promise`, `fetch`, `XMLHttpRequest`,
+  `setInterval` and `queueMicrotask` are trapped in the JS sandbox and throw a
+  clear error; async handlers returning a thenable are rejected by the runtime.
+
+### Changed
+
+- Bridge API bumped to 2.3.0; `protocol.json` and `assets/bridge/README.md`
+  updated (single source of truth + contract tests). No new third-party deps.
+
 ## [0.8.0] - 2026-12-05
 
 ### Added

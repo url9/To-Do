@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "TodoBridge Host API",
-  "version": "2.2.0",
-  "description": "Single source of truth for the host API exposed to plugins via require('todo'). The API version follows its own semantic-version track, independent of the app version. This file is consumed by the Dart contract tests to validate assets/bridge/todo-bridge.js.",
+  "version": "2.3.0",
+  "description": "Single source of truth for the host API exposed to plugins via require('todo'). The API version follows its own semantic-version track, independent of the app version. This file is consumed by the Dart contract tests to validate assets/bridge/todo-bridge.js. The runtime has no async event loop: handlers must be synchronous, and network access goes through the gated httpRequest intent.",
   "access": {
     "entry": "require('todo')",
     "global": "TodoBridge",
@@ -29,7 +29,9 @@
     "sessionLog",
     "todayTasks",
     "oauthResult",
-    "oauthResults"
+    "oauthResults",
+    "httpResult",
+    "httpResults"
   ],
   "intents": {
     "addTodo": "addTodo",
@@ -60,6 +62,8 @@
     "openCompose": "openCompose",
     "clearList": "clearList",
     "startOAuth": "startOAuth",
-    "consumeOAuth": "consumeOAuth"
+    "consumeOAuth": "consumeOAuth",
+    "httpRequest": "httpRequest",
+    "consumeHttp": "consumeHttp"
   }
 }

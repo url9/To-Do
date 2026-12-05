@@ -1,0 +1,135 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:todo/services/http_service.dart';
+
+/// Fake transport: no real network. Records requests and lets tests resolve or
+/// hold them, so cancellation and async delivery can be exercised deterministically.
+class FakeTransport implements HttpTransport {
+  final List<HttpRequest> sent = <HttpRequest>[];
+  final Map<String, Completer<HttpResponse>> _pending =
+      <String, Completer<HttpResponse>>{};
+  final List<String> cancelled = <String>[];
+
+  @override
+  Future<HttpResponse> send(HttpRequest request) {
+    sent.add(request);
+    final completer = Completer<HttpResponse>();
+    _pending[request.requestId] = completer;
+    return completer.future;
+  }
+
+  void resolve(String requestId, {int status = 200, String body = 'ok'}) {
+    _pending.remove(requestId)?.complete(HttpResponse(status: status, body: body));
+  }
+
+  @override
+  void cancel(String requestId) {
+    cancelled.add(requestId);
+    final completer = _pending.remove(requestId);
+    completer?.completeError(TimeoutException('cancelled'));
+  }
+
+  @override
+  void cancelAll() {
+    for (final id in List<String>.from(_pending.keys)) {
+      cancel(id);
+    }
+  }
+}
+
+void main() {
+  test('gateway is off by default and rejects every request', () async {
+    final transport = FakeTransport();
+    final gateway = HttpGateway(transport: transport);
+    expect(gateway.enabled, isFalse);
+
+    final result = await gateway.request(requestId: 'r1', url: 'https://a.com/x');
+    expect(result.ok, isFalse);
+    expect(result.error, 'network gateway disabled');
+    expect(transport.sent, isEmpty, reason: 'no bytes should leave while disabled');
+  });
+
+  test('validateUrl enforces https and optional allow-list', () {
+    final open = HttpGateway(transport: FakeTransport(), allowedHosts: const <String>[]);
+    expect(open.validateUrl('https://a.com/x'), isNull);
+    expect(open.validateUrl('http://a.com/x'), 'https required');
+    expect(open.validateUrl('not a url'), 'invalid url');
+
+    final gated = HttpGateway(
+      transport: FakeTransport(),
+      allowedHosts: const <String>['api.example.com'],
+    );
+    expect(gated.validateUrl('https://api.example.com/v1'), isNull);
+    expect(gated.validateUrl('https://sub.api.example.com/v1'), isNull);
+    expect(gated.validateUrl('https://evil.com/v1'), 'host not allowed');
+  });
+
+  test('enabled gateway sends and stores result for later read', () async {
+    final transport = FakeTransport();
+    final gateway = HttpGateway(transport: transport, enabled: true);
+    final results = <HttpResult>[];
+    gateway.results.listen(results.add);
+
+    final receipt = gateway.request(requestId: 'r2', url: 'https://api.example.com/me');
+    expect(transport.sent, hasLength(1));
+    expect(transport.sent.single.method, 'GET');
+    // Not finished until the transport resolves.
+    expect(gateway.latest.containsKey('r2'), isFalse);
+
+    transport.resolve('r2', body: '{"name":"Ada"}');
+    final result = await receipt;
+    expect(result.ok, isTrue);
+    expect(result.status, 200);
+    expect(result.body, '{"name":"Ada"}');
+    expect(gateway.latest['r2']!.body, '{"name":"Ada"}');
+    await Future<void>.delayed(Duration.zero);
+    expect(results, hasLength(1));
+  });
+
+  test('non-2xx status is a failed result but still recorded', () async {
+    final transport = FakeTransport();
+    final gateway = HttpGateway(transport: transport, enabled: true);
+    final receipt = gateway.request(requestId: 'r3', url: 'https://a.com/404');
+    transport.resolve('r3', status: 404, body: 'nope');
+    final result = await receipt;
+    expect(result.ok, isFalse);
+    expect(result.status, 404);
+    expect(gateway.latest['r3']!.status, 404);
+  });
+
+  test('disabling cancels in-flight requests and records cancelled', () async {
+    final transport = FakeTransport();
+    final gateway = HttpGateway(transport: transport, enabled: true);
+    final receipt = gateway.request(requestId: 'r4', url: 'https://a.com/slow');
+
+    expect(transport.sent, hasLength(1));
+    gateway.enabled = false;
+
+    expect(transport.cancelled, contains('r4'));
+    final result = await receipt;
+    expect(result.ok, isFalse);
+    expect(result.error, 'request failed: TimeoutException: cancelled');
+    expect(gateway.latest['r4']!.ok, isFalse);
+  });
+
+  test('consume removes a stored result so it cannot be replayed', () async {
+    final transport = FakeTransport();
+    final gateway = HttpGateway(transport: transport, enabled: true);
+    final receipt = gateway.request(requestId: 'r5', url: 'https://a.com/x');
+    transport.resolve('r5');
+    await receipt;
+    expect(gateway.consume('r5'), isTrue);
+    expect(gateway.consume('r5'), isFalse);
+    expect(gateway.latest.containsKey('r5'), isFalse);
+  });
+
+  test('blocked url produces an error result without sending bytes', () async {
+    final transport = FakeTransport();
+    final gateway = HttpGateway(transport: transport, enabled: true);
+    final result = await gateway.request(requestId: 'r6', url: 'http://a.com/x');
+    expect(result.ok, isFalse);
+    expect(result.error, 'https required');
+    expect(transport.sent, isEmpty);
+  });
+}

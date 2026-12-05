@@ -188,7 +188,7 @@ empty stub; the host injects the real bridge before every handler call).
 
 | Member | Returns | Description |
 | --- | --- | --- |
-| `version` | string | Host API version (`2.2.0`). The API follows its own semantic-version track, independent of the app version; 2.1 added the time-span session log, 2.2 adds native OAuth / deep-link (both backwards compatible). |
+| `version` | string | Host API version (`2.3.0`). The API follows its own semantic-version track, independent of the app version; 2.1 added the time-span session log, 2.2 added native OAuth / deep-link, 2.3 adds the controlled HTTP gateway (all backwards compatible). |
 | `unassignedListId()` | string | Sentinel list id for unassigned tasks (usually `''`). |
 | `inboxListId()` | string | Id of the pre-seeded, deletable Inbox list. |
 
@@ -219,6 +219,8 @@ start of the handler call. Within one handler the view is consistent.
 | `todayTasks()` | Todo[] | Tasks due today or created today. |
 | `oauthResult(requestId)` (2.2) | object? | Completed OAuth result for a request: `{ requestId, state, code?, error?, ok }`, or `null` while pending. |
 | `oauthResults()` (2.2) | object | All completed OAuth results keyed by request id. |
+| `httpResult(requestId)` (2.3) | object? | Completed HTTP result: `{ requestId, ok, status?, body?, error? }`, or `null` while pending/blocked. |
+| `httpResults()` (2.3) | object | All completed HTTP results keyed by request id. |
 
 Smart lists are views, not storage: a task created from `myDay()` is still
 unassigned and appears in both "My Day" and "Tasks" until tomorrow.
@@ -261,6 +263,8 @@ host applies after the handler returns. Each returns `{ op, ok: true }`.
 | `clearList(taskId)` | `clearList` | Move a task back to unassigned ("Tasks"). |
 | `startOAuth(spec)` (2.2) | `startOAuth` | Open the system browser for an authorization flow. `spec`: `clientId`, `authUrl`, `redirectScheme` (e.g. `todobridge`), `redirectPath?` (default `oauth`), `state?`, `scope?`, `pluginId?`, `extraParams?`. |
 | `consumeOAuth(requestId)` (2.2) | `consumeOAuth` | Remove a stored result after reading it, so the code cannot be replayed. |
+| `httpRequest(spec)` (2.3) | `httpRequest` | Perform an HTTPS request through the controlled gateway. `spec`: `requestId`, `url`, `method?` (default `GET`), `headers?`, `body?`. Returns `{ op, ok: true }` immediately; read the outcome later via `httpResult(requestId)`. Requires the Network Module to be enabled. |
+| `consumeHttp(requestId)` (2.3) | `consumeHttp` | Remove a stored HTTP result after reading it. |
 
 ### Native OAuth / Deep Link (2.2)
 
@@ -286,6 +290,50 @@ platform-channel access:
 The request id is the supplied `state` or a host-generated one; `startOAuth`
 returns `{ op, ok: true }` — the actual code arrives asynchronously through
 the snapshot, consistent with the bridge's synchronous-declarative model.
+
+### Controlled HTTP gateway (2.3)
+
+Plugins have **no raw network access**. All plugin traffic must go through a
+single host-side gateway via `httpRequest`:
+
+```js
+todo.httpRequest({ requestId: 'req-1', url: 'https://api.example.com/me',
+                   method: 'GET', headers: { Authorization: 'Bearer ...' } });
+// ... later, on another handler invocation:
+var res = todo.httpResult('req-1');
+if (res && res.ok) { /* res.status, res.body */ }
+todo.consumeHttp('req-1');
+```
+
+The gateway enforces, in Dart (never in the sandbox, so it cannot be bypassed):
+
+- **Off by default.** It is bound to the built-in **Network Module**
+  (`builtin.network`) switch. With the module off, every `httpRequest` is
+  rejected with `{ ok: false, error: 'network gateway disabled' }`.
+- **Turning the module off cancels all in-flight requests immediately** and
+  records a `cancelled` result — a disable is total and takes effect at once.
+- **HTTPS only**, with an optional host allow-list; plain HTTP and non-listed
+  hosts are rejected before any byte leaves the device.
+- A per-request **timeout** and a response **body cap** bound what an
+  untrusted plugin can consume.
+
+Installing plugins from npm is a host action initiated by the user in the
+Plugins screen — it is not plugin traffic and is intentionally out of scope
+of this gateway.
+
+### No async: handlers must be synchronous
+
+The QuickJS runtime has **no event loop**: `setTimeout` fires synchronously
+and there is no microtask queue. Consequently:
+
+- Handlers must be plain synchronous functions. `await`, `Promise`, `fetch`,
+  `setInterval` and `queueMicrotask` are **trapped in the sandbox** and throw
+  immediately with a clear error instead of hanging or silently returning
+  `{}`. An `async` handler (which returns a thenable) is also rejected by the
+  runtime.
+- Long-running work is modelled as **intent → later read from snapshot**: fire
+  `httpRequest`/`startOAuth` in one handler, then read `httpResult`/`oauthResult`
+  in a subsequent handler invocation. Never block or await inside a handler.
 
 Unknown ops, missing required args and failing plugins are ignored by the host.
 A handler's JSON return value is passed back to the caller untouched, so a

@@ -31,3 +31,28 @@ function require(id) {
 
 function setTimeout(fn, _ms) { return fn; }
 function clearTimeout(_id) {}
+
+/*
+ * ---- No-async sandbox guard ----------------------------------------------
+ * The embedded QuickJS runtime has no event loop: timers fire synchronously
+ * and there is no microtask queue. Async constructs cannot work here. Rather
+ * than let a plugin hang or silently return `{}`, we replace the usual async
+ * entry points with traps that throw a clear, actionable error the moment a
+ * plugin reaches for them. Plugins must be synchronous: start work with an
+ * intent and read the result back from the injected snapshot.
+ */
+function __todoAsyncTrap(name) {
+  return function () {
+    throw new Error(name + ' is not available in the plugin sandbox (no async event loop). ' +
+      'Plugin handlers must be synchronous: enqueue an intent and read the result from the snapshot.');
+  };
+}
+var Promise = __todoAsyncTrap('Promise');
+Promise.resolve = __todoAsyncTrap('Promise.resolve');
+Promise.reject = __todoAsyncTrap('Promise.reject');
+Promise.all = __todoAsyncTrap('Promise.all');
+Promise.race = __todoAsyncTrap('Promise.race');
+var fetch = __todoAsyncTrap('fetch');
+var XMLHttpRequest = __todoAsyncTrap('XMLHttpRequest');
+var setInterval = __todoAsyncTrap('setInterval');
+var queueMicrotask = __todoAsyncTrap('queueMicrotask');

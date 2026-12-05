@@ -53,7 +53,9 @@
     // surface is consolidated and new host-capability intents are added.
     // 2.1 adds the time-span session log (read + intents), backwards compatible.
     // 2.2 adds native OAuth / deep-link: startOAuth intent + oauthResult reads.
-    version: '2.2.0',
+    // 2.3 adds the controlled HTTP gateway: httpRequest intent + httpResult
+    // reads, gated by the built-in Network Module switch.
+    version: '2.3.0',
     unassignedListId: function () { return snapshot().unassignedListId != null ? snapshot().unassignedListId : ''; },
     inboxListId: function () { return snapshot().inboxListId || 'inbox'; },
 
@@ -90,6 +92,13 @@
       return clone(all[requestId] || null);
     },
     oauthResults: function () { return clone(snapshot().oauthResults || {}); },
+    // 2.3: completed HTTP results keyed by request id, read back on a later
+    // handler call after an httpRequest intent. null when not yet available.
+    httpResult: function (requestId) {
+      var all = snapshot().httpResults || {};
+      return clone(all[requestId] || null);
+    },
+    httpResults: function () { return clone(snapshot().httpResults || {}); },
 
     // ---- Write API (record intents) --------------------------------------
     addTodo: function (spec) { return intent('addTodo', spec); },
@@ -149,7 +158,16 @@
     // oauthResult(id) once the redirect callback arrives.
     startOAuth: function (spec) { return intent('startOAuth', spec || {}); },
     // Consume a stored OAuth result so its code cannot be replayed.
-    consumeOAuth: function (requestId) { return intent('consumeOAuth', { requestId: requestId }); }
+    consumeOAuth: function (requestId) { return intent('consumeOAuth', { requestId: requestId }); },
+
+    // ---- Controlled HTTP gateway (2.3) -----------------------------------
+    // Ask the host to perform an HTTPS request through the controlled gateway.
+    // spec: { requestId, url, method?, headers?, body? }. Returns {op, ok:true}
+    // immediately; the response is delivered later via httpResult(requestId).
+    // The request is rejected unless the built-in Network Module is enabled.
+    httpRequest: function (spec) { return intent('httpRequest', spec || {}); },
+    // Consume a stored HTTP result so it cannot be replayed.
+    consumeHttp: function (requestId) { return intent('consumeHttp', { requestId: requestId }); }
   };
 
   global.TodoBridge = api;

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:todo/models/plugin.dart';
 import 'package:todo/models/todo.dart';
+import 'package:todo/services/http_service.dart';
 import 'package:todo/services/oauth_service.dart';
 import 'package:todo/services/plugin_manager.dart';
 import 'package:todo/services/plugin_runtime.dart';
@@ -29,11 +30,17 @@ class NavTarget {
 
 /// Single source of truth for tasks, lists, preferences and plugin state.
 class AppState extends ChangeNotifier {
-  AppState({StorageService? storage, PluginManager? pluginManager, OAuthFlow? oauthFlow})
-      : _storage = storage ?? StorageService(),
+  AppState({
+    StorageService? storage,
+    PluginManager? pluginManager,
+    OAuthFlow? oauthFlow,
+    HttpGateway? httpGateway,
+  })  : _storage = storage ?? StorageService(),
         _pluginManager = pluginManager ?? PluginManager(),
-        _oauthFlow = oauthFlow ?? OAuthFlow() {
+        _oauthFlow = oauthFlow ?? OAuthFlow(),
+        _httpGateway = httpGateway ?? HttpGateway() {
     _oauthSub = _oauthFlow.results.listen((_) => notifyListeners());
+    _httpSub = _httpGateway.results.listen((_) => notifyListeners());
   }
 
   final StorageService _storage;
@@ -45,6 +52,12 @@ class AppState extends ChangeNotifier {
   final OAuthFlow _oauthFlow;
   OAuthFlow get oauthFlow => _oauthFlow;
   StreamSubscription<OAuthResult>? _oauthSub;
+
+  /// Controlled network gateway for plugin traffic. Injectable for tests and
+  /// opened/closed by the `builtin.network` (Network Module) switch.
+  final HttpGateway _httpGateway;
+  HttpGateway get httpGateway => _httpGateway;
+  StreamSubscription<HttpResult>? _httpSub;
 
   /// Pre-seeded custom list. It is an ordinary list: it can be deleted.
   static const String inboxListId = 'inbox';
@@ -216,6 +229,7 @@ class AppState extends ChangeNotifier {
     }
     _plugins = all;
     _loaded = true;
+    _syncNetworkGateway();
     notifyListeners();
   }
 
@@ -672,11 +686,28 @@ class AppState extends ChangeNotifier {
   // Plugins
   // ---------------------------------------------------------------------------
 
+  /// The Network Module built-in is the single on/off switch for all plugin
+  /// network traffic. It is off by default (see its manifest) and closing it
+  /// cancels every in-flight request through the gateway.
+  static const String networkModuleId = 'builtin.network';
+
+  bool get networkModuleEnabled => _plugins.any(
+        (p) => p.manifest.id == networkModuleId && p.enabled,
+      );
+
+  /// Mirrors the Network Module switch onto the gateway. Called after load and
+  /// after any plugin toggle so the gateway can never drift from the UI state.
+  void _syncNetworkGateway() {
+    _httpGateway.enabled = networkModuleEnabled;
+  }
+
   Future<void> togglePlugin(String id) async {
     final index = _plugins.indexWhere((p) => p.manifest.id == id);
     if (index < 0) return;
     final record = _plugins[index];
-    _plugins[index] = record.copyWith(enabled: !record.enabled);
+    final enabled = !record.enabled;
+    _plugins[index] = record.copyWith(enabled: enabled);
+    if (id == networkModuleId) _syncNetworkGateway();
     notifyListeners();
     await persist();
   }
@@ -823,6 +854,12 @@ class AppState extends ChangeNotifier {
           for (final entry in _oauthFlow.latest.entries)
             entry.key: entry.value.toJson(),
         },
+        // Completed plugin HTTP results keyed by request id. A plugin reads a
+        // response back on a later handler call via httpResult(requestId).
+        'httpResults': <String, dynamic>{
+          for (final entry in _httpGateway.latest.entries)
+            entry.key: entry.value.toJson(),
+        },
       };
 
   /// Executes a plugin intent against the real state.
@@ -834,6 +871,9 @@ class AppState extends ChangeNotifier {
   Future<bool> applyIntent(String op, Map<String, dynamic> args) async {
     if (op == 'startOAuth' || op == 'consumeOAuth') {
       return _applyOAuthIntent(op, args);
+    }
+    if (op == 'httpRequest' || op == 'consumeHttp') {
+      return _applyHttpIntent(op, args);
     }
     if (op == 'logSession' || op == 'deleteSessionLog') {
       return _applySessionIntent(op, args);
@@ -884,6 +924,39 @@ class AppState extends ChangeNotifier {
     return requestId != null;
   }
 
+  /// Controlled network gateway. `httpRequest` fires an asynchronous request
+  /// (never awaited inside the synchronous JS handler); its result lands in the
+  /// snapshot for a later handler call. `consumeHttp` removes a stored result
+  /// so it cannot be replayed.
+  Future<bool> _applyHttpIntent(String op, Map<String, dynamic> args) async {
+    if (op == 'consumeHttp') {
+      final id = args['requestId'] as String?;
+      if (id == null) return false;
+      return _httpGateway.consume(id);
+    }
+    final requestId = args['requestId'] as String?;
+    final url = args['url'] as String?;
+    if (requestId == null || requestId.isEmpty || url == null || url.isEmpty) {
+      return false;
+    }
+    // Reject before dispatch when the Network Module is off — belt and
+    // braces; the gateway itself also enforces its enabled flag.
+    if (!networkModuleEnabled) return false;
+    // Fire-and-forget: the completion is delivered via the results stream and
+    // mirrored into the snapshot. Awaiting here would block the JS handler.
+    unawaited(_httpGateway.request(
+      requestId: requestId,
+      url: url,
+      method: args['method'] as String? ?? 'GET',
+      headers: (args['headers'] as Map?)?.map(
+            (key, value) => MapEntry(key.toString(), value.toString()),
+          ) ??
+          const <String, String>{},
+      body: args['body'] as String?,
+    ));
+    return true;
+  }
+
   /// Plugin/task navigation and plugin toggling. These expose host
   /// capabilities introduced after the bridge was first designed.
   Future<bool> _applyCapabilityIntent(String op, Map<String, dynamic> args) async {
@@ -895,6 +968,7 @@ class AppState extends ChangeNotifier {
         if (index < 0) return false;
         final desired = args['enabled'] as bool? ?? !_plugins[index].enabled;
         _plugins[index] = _plugins[index].copyWith(enabled: desired);
+        if (id == networkModuleId) _syncNetworkGateway();
         notifyListeners();
         await persist();
         return true;
@@ -1137,6 +1211,8 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _oauthSub?.cancel();
+    _httpSub?.cancel();
+    _httpGateway.dispose();
     _pluginRuntime?.dispose();
     _navController.close();
     super.dispose();

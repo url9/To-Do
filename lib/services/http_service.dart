@@ -1,0 +1,271 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+/// A completed (or failed) plugin HTTP request, exposed to plugins through the
+/// bridge snapshot under `httpResults` and read back with `httpResult(id)`.
+///
+/// Plugin handlers run synchronously in QuickJS and cannot await. A request is
+/// therefore started by an intent and its outcome delivered on a later handler
+/// invocation via the snapshot — the same two-phase pattern used by OAuth.
+class HttpResult {
+  const HttpResult({
+    required this.requestId,
+    required this.ok,
+    this.status,
+    this.body,
+    this.error,
+  });
+
+  final String requestId;
+  final bool ok;
+  final int? status;
+  final String? body;
+  final String? error;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'requestId': requestId,
+        'ok': ok,
+        if (status != null) 'status': status,
+        if (body != null) 'body': body,
+        if (error != null) 'error': error,
+      };
+}
+
+/// Transport-agnostic request handed to an [HttpTransport].
+class HttpRequest {
+  const HttpRequest({
+    required this.requestId,
+    required this.uri,
+    required this.method,
+    required this.headers,
+    this.body,
+    required this.timeout,
+  });
+
+  final String requestId;
+  final Uri uri;
+  final String method;
+  final Map<String, String> headers;
+  final String? body;
+  final Duration timeout;
+}
+
+/// Raw transport response.
+class HttpResponse {
+  const HttpResponse({required this.status, required this.body, this.headers = const <String, String>{}});
+
+  final int status;
+  final String body;
+  final Map<String, String> headers;
+}
+
+/// Platform boundary for actually sending bytes. Split out so the gateway can
+/// be unit tested with a fake and no real network, mirroring OAuthPlatform.
+abstract class HttpTransport {
+  Future<HttpResponse> send(HttpRequest request);
+
+  /// Aborts an in-flight request by id. Implementations must be safe to call
+  /// for unknown or already-finished ids.
+  void cancel(String requestId);
+
+  void cancelAll();
+}
+
+/// Default transport backed by dart:io HttpClient — no third-party dependency
+/// (the project deliberately avoids adding plugins after a JNI crash in v0.1).
+class IoHttpTransport implements HttpTransport {
+  final Map<String, HttpClient> _clients = <String, HttpClient>{};
+
+  @override
+  Future<HttpResponse> send(HttpRequest request) async {
+    final client = HttpClient();
+    _clients[request.requestId] = client;
+    try {
+      client.connectionTimeout = request.timeout;
+      final out = await client
+          .openUrl(request.method.toUpperCase(), request.uri)
+          .timeout(request.timeout);
+      request.headers.forEach((key, value) => out.headers.add(key, value));
+      if (request.body != null) out.write(request.body);
+      final response = await out.close().timeout(request.timeout);
+      final body = await utf8.decoder.bind(response).join();
+      return HttpResponse(status: response.statusCode, body: body);
+    } finally {
+      _clients.remove(request.requestId);
+      client.close();
+    }
+  }
+
+  @override
+  void cancel(String requestId) {
+    final client = _clients.remove(requestId);
+    client?.close(force: true);
+  }
+
+  @override
+  void cancelAll() {
+    for (final client in _clients.values) {
+      client.close(force: true);
+    }
+    _clients.clear();
+  }
+}
+
+/// The controlled network gateway for plugin traffic.
+///
+/// Security posture:
+///  * Off by default. The host flips [enabled] from the `builtin.network`
+///    plugin's switch; turning it off cancels every in-flight request so a
+///    disable is immediate and total ("彻底断网").
+///  * HTTPS only, with an optional host allow-list. Plain HTTP and non-allowed
+///    hosts are rejected before any byte leaves the device.
+///  * Per-request timeout and a response body cap bound resource use by an
+///    untrusted plugin.
+///
+/// All plugin network traffic must flow through this single gateway — there is
+/// no other egress from the JS sandbox. (Plugin *installation* from npm is a
+/// host action initiated by the user, not plugin traffic, and is out of scope.)
+class HttpGateway {
+  HttpGateway({
+    HttpTransport? transport,
+    bool enabled = false,
+    List<String>? allowedHosts,
+    Duration? timeout,
+    int maxResponseBytes = 1024 * 1024,
+  })  : _transport = transport ?? IoHttpTransport(),
+        _enabled = enabled,
+        _allowedHosts = allowedHosts == null
+            ? null
+            : List.unmodifiable(allowedHosts.map((h) => h.toLowerCase())),
+        _timeout = timeout ?? const Duration(seconds: 15),
+        _maxResponseBytes = maxResponseBytes;
+
+  final HttpTransport _transport;
+  final List<String>? _allowedHosts;
+  final Duration _timeout;
+  final int _maxResponseBytes;
+
+  bool _enabled;
+  bool get enabled => _enabled;
+
+  /// Turn the gateway on/off. Disabling immediately aborts all in-flight
+  /// requests and records a cancellation result for each.
+  set enabled(bool value) {
+    if (_enabled == value) return;
+    _enabled = value;
+    if (!value) {
+      for (final id in List<String>.from(_inFlight)) {
+        _transport.cancel(id);
+        _finish(HttpResult(requestId: id, ok: false, error: 'gateway disabled'));
+      }
+    }
+  }
+
+  final Set<String> _inFlight = <String>{};
+  final Map<String, HttpResult> _latest = <String, HttpResult>{};
+  final StreamController<HttpResult> _results =
+      StreamController<HttpResult>.broadcast();
+
+  /// Completed request results keyed by request id; mirrored into the plugin
+  /// snapshot so handlers can read them synchronously on a later call.
+  Map<String, HttpResult> get latest => Map.unmodifiable(_latest);
+
+  Stream<HttpResult> get results => _results.stream;
+
+  /// Pure URL policy check. Returns null when allowed, otherwise a reason.
+  /// Exposed statically so it can be tested without any network.
+  String? validateUrl(String raw) {
+    final uri = Uri.tryParse(raw);
+    if (uri == null || uri.host.isEmpty) return 'invalid url';
+    if (uri.scheme != 'https') return 'https required';
+    final hosts = _allowedHosts;
+    if (hosts != null && hosts.isNotEmpty) {
+      final host = uri.host.toLowerCase();
+      if (!hosts.any((h) => host == h || host.endsWith('.$h'))) {
+        return 'host not allowed';
+      }
+    }
+    return null;
+  }
+
+  /// Starts a request. Returns immediately with a receipt; the outcome is
+  /// delivered via [results] and stored in [latest]. The returned future only
+  /// completes when the response does — callers (the intent applier) must not
+  /// await it inside a plugin handler, they fire it and forget it.
+  Future<HttpResult> request({
+    required String requestId,
+    required String url,
+    String method = 'GET',
+    Map<String, String> headers = const <String, String>{},
+    String? body,
+  }) async {
+    if (!_enabled) {
+      return _finish(HttpResult(requestId: requestId, ok: false, error: 'network gateway disabled'));
+    }
+    final reason = validateUrl(url);
+    if (reason != null) {
+      return _finish(HttpResult(requestId: requestId, ok: false, error: reason));
+    }
+    final uri = Uri.parse(url);
+    if (_inFlight.contains(requestId)) {
+      return _finish(HttpResult(requestId: requestId, ok: false, error: 'duplicate requestId'));
+    }
+    _inFlight.add(requestId);
+    try {
+      final response = await _transport.send(HttpRequest(
+        requestId: requestId,
+        uri: uri,
+        method: method,
+        headers: headers,
+        body: body,
+        timeout: _timeout,
+      ));
+      final status = response.status;
+      final ok = status >= 200 && status < 300;
+      // Empty body on success (e.g. 204) is valid; bound oversized bodies.
+      final trimmed = response.body.length > _maxResponseBytes
+          ? response.body.substring(0, _maxResponseBytes)
+          : response.body;
+      return _finish(HttpResult(
+        requestId: requestId,
+        ok: ok,
+        status: status,
+        body: trimmed,
+        error: ok ? null : 'http status $status',
+      ));
+    } catch (e) {
+      return _finish(HttpResult(requestId: requestId, ok: false, error: 'request failed: $e'));
+    } finally {
+      _inFlight.remove(requestId);
+    }
+  }
+
+  /// Aborts one in-flight request by id.
+  void cancel(String requestId) {
+    if (!_inFlight.contains(requestId)) return;
+    _transport.cancel(requestId);
+    _inFlight.remove(requestId);
+    _finish(HttpResult(requestId: requestId, ok: false, error: 'cancelled'));
+  }
+
+  HttpResult _finish(HttpResult result) {
+    _latest[result.requestId] = result;
+    if (!_results.isClosed) _results.add(result);
+    return result;
+  }
+
+  /// Consumes a stored result so a later handler cannot replay it.
+  bool consume(String requestId) => _latest.remove(requestId) != null;
+
+  void dispose() {
+    cancelAll();
+    _results.close();
+  }
+
+  void cancelAll() {
+    for (final id in List<String>.from(_inFlight)) {
+      cancel(id);
+    }
+  }
+}

@@ -91,6 +91,12 @@ var __todoHandler = (typeof module !== 'undefined' && module.exports &&
   typeof module.exports['$handler'] === 'function')
   ? module.exports['$handler'] : null;
 var __todoData = __todoHandler ? __todoHandler(JSON.parse(__todoPayload)) : null;
+// Async backstop: an `async` handler returns a thenable even if the global
+// Promise was shadowed by the shim. Reject it loudly instead of silently
+// serialising a Promise to {} and leaving the caller with no result.
+if (__todoData != null && typeof __todoData.then === 'function') {
+  throw new Error('Async plugin handlers are not supported (no event loop). Return a plain value.');
+}
 JSON.stringify({
   ok: true,
   data: __todoData != null ? __todoData : null,

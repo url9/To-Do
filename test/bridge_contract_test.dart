@@ -57,6 +57,25 @@ void main() {
       }
     });
 
+    test('node shim traps async constructs (no event loop)', () {
+      for (final token in [
+        '__todoAsyncTrap',
+        'var Promise',
+        'var fetch',
+        'var XMLHttpRequest',
+        'var setInterval',
+        'var queueMicrotask',
+      ]) {
+        expect(shim, contains(token), reason: 'shim missing async trap: $token');
+      }
+    });
+
+    test('runtime rejects thenable handler results (async handlers)', () {
+      final runtime = File('lib/services/plugin_runtime.dart').readAsStringSync();
+      expect(runtime, contains("typeof __todoData.then === 'function'"),
+          reason: 'runtime must reject async handlers returning a thenable');
+    });
+
     test('bundle assets are declared in pubspec.yaml', () {
       final pubspec = File('pubspec.yaml').readAsStringSync();
       for (final asset in [kBridgeAsset, kNodeShimAsset, kProtocolAsset]) {
