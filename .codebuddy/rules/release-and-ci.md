@@ -36,6 +36,30 @@ the app stays at `v0.x.x` while the API may bump its major/minor. Bump the API
 version for any additive or breaking change to `protocol.json` / `todo-bridge.js`;
 otherwise leave it alone and omit it from the suffix.
 
+## Breaking-change marker
+
+Conventional Commits marks a breaking change with `!` directly after the type,
+e.g. `feat!:` or `fix!:`. A commit is breaking when it removes or incompatibly
+changes the public Bridge API (i.e. a major API bump, such as API 2.x → 3.0).
+Such a commit MUST use `<type>!:` in its subject **in addition to** the version
+suffix; the `!` does not change the suffix format. Additive/compatible API
+bumps stay plain `<type>:`.
+
+## Historical applicability (do not rewrite history)
+
+Each convention has an explicit starting point. Commits before that point were
+never subject to the convention — never rewrite, reword, retag or "fix" them.
+Future agents must leave existing history untouched and apply these rules only
+to new commits.
+
+- Version suffix `(API X.Y, vA.B.C)` / `(vA.B.C)` is standardized **from
+  `v0.9.0` (API 2.3)** onward. The three earlier outliers (`v0.6.0`, `v0.7.0`,
+  `v0.11.0`) were reworded once at that time; earlier commits keep their
+  original subjects.
+- Breaking-change marker `<type>!:` applies **from Bridge API 3.0.0
+  (`v0.12.0`, commit `b847ebd`)** onward. Earlier breaking commits (all API 2.x
+  bumps) do not carry `!` and must not be edited to add it.
+
 ## Manual release
 
 - Releases are prepared and published manually; this repository has no CI.

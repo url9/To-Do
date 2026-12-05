@@ -32,7 +32,12 @@ the root instruction loaded into every session. Scoped rules live in
 11. **Commit version suffix.** Versioned commits end their subject with
     `(API X.Y, vA.B.C)` when the Bridge API changed, otherwise `(vA.B.C)`.
     The API number is major.minor with no `v`; the app version is three-part
-    with `v`. See `rules/release-and-ci.md`.
+    with `v`. Standardized from `v0.9.0` (API 2.3) — do not rewrite earlier
+    commits. See `rules/release-and-ci.md`.
+12. **Breaking-change marker.** A commit that breaks the public Bridge API
+    (major API bump) uses `<type>!:` (e.g. `feat!:`), in addition to the version
+    suffix. Applies from Bridge API 3.0.0 (`v0.12.0`) onward; do not rewrite
+    earlier commits to add `!`. See `rules/release-and-ci.md`.
 
 ## Build environment invariants (CPF SDK)
 
