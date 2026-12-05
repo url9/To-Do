@@ -52,7 +52,8 @@
     // Version of this host API surface. v2 is a breaking release: the read
     // surface is consolidated and new host-capability intents are added.
     // 2.1 adds the time-span session log (read + intents), backwards compatible.
-    version: '2.1.0',
+    // 2.2 adds native OAuth / deep-link: startOAuth intent + oauthResult reads.
+    version: '2.2.0',
     unassignedListId: function () { return snapshot().unassignedListId != null ? snapshot().unassignedListId : ''; },
     inboxListId: function () { return snapshot().inboxListId || 'inbox'; },
 
@@ -82,6 +83,13 @@
     // 2.1: recorded time spans ({ id, date, category, startAt, endAt, minutes, note, todoId? }).
     sessionLog: function () { return clone(snapshot().sessionLog || []); },
     todayTasks: function () { return clone(snapshot().todayTasks || []); },
+    // 2.2: completed OAuth results keyed by request id, read back after the
+    // native deep-link callback delivers the authorization code.
+    oauthResult: function (requestId) {
+      var all = snapshot().oauthResults || {};
+      return clone(all[requestId] || null);
+    },
+    oauthResults: function () { return clone(snapshot().oauthResults || {}); },
 
     // ---- Write API (record intents) --------------------------------------
     addTodo: function (spec) { return intent('addTodo', spec); },
@@ -131,7 +139,17 @@
       return intent('openCompose', opts || {});
     },
     // Clear an "unassigned" task back to the Tasks smart list.
-    clearList: function (taskId) { return intent('clearList', { taskId: taskId }); }
+    clearList: function (taskId) { return intent('clearList', { taskId: taskId }); },
+
+    // ---- Native OAuth / deep-link (2.2) -----------------------------------
+    // Ask the host to open the system browser for an authorization flow.
+    // spec: { clientId, authUrl, redirectScheme, redirectPath?, state?,
+    //         scope?, pluginId?, extraParams? }. Returns {op, ok:true}; the
+    // request id (the supplied state or a generated one) can be used with
+    // oauthResult(id) once the redirect callback arrives.
+    startOAuth: function (spec) { return intent('startOAuth', spec || {}); },
+    // Consume a stored OAuth result so its code cannot be replayed.
+    consumeOAuth: function (requestId) { return intent('consumeOAuth', { requestId: requestId }); }
   };
 
   global.TodoBridge = api;

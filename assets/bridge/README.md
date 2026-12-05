@@ -188,7 +188,7 @@ empty stub; the host injects the real bridge before every handler call).
 
 | Member | Returns | Description |
 | --- | --- | --- |
-| `version` | string | Host API version (`2.1.0`). The API follows its own semantic-version track, independent of the app version; 2.1 adds the time-span session log (backwards compatible). |
+| `version` | string | Host API version (`2.2.0`). The API follows its own semantic-version track, independent of the app version; 2.1 added the time-span session log, 2.2 adds native OAuth / deep-link (both backwards compatible). |
 | `unassignedListId()` | string | Sentinel list id for unassigned tasks (usually `''`). |
 | `inboxListId()` | string | Id of the pre-seeded, deletable Inbox list. |
 
@@ -217,6 +217,8 @@ start of the handler call. Within one handler the view is consistent.
 | `quickActions()` (v2) | array | Quick actions from enabled plugins that populate the home pull-down tray. Each has `id`, `title`, `icon`, `handler`, `args` and `pluginId`. |
 | `sessionLog()` (2.1) | array | Recorded time spans: `{ id, date, category, startAt, endAt, minutes, note, todoId? }`, oldest first. |
 | `todayTasks()` | Todo[] | Tasks due today or created today. |
+| `oauthResult(requestId)` (2.2) | object? | Completed OAuth result for a request: `{ requestId, state, code?, error?, ok }`, or `null` while pending. |
+| `oauthResults()` (2.2) | object | All completed OAuth results keyed by request id. |
 
 Smart lists are views, not storage: a task created from `myDay()` is still
 unassigned and appears in both "My Day" and "Tasks" until tomorrow.
@@ -257,6 +259,33 @@ host applies after the handler returns. Each returns `{ op, ok: true }`.
 | `openTask(taskId)` | `openTask` | Open a task editor. |
 | `openCompose(opts?)` (v2) | `openCompose` | Open the new-task composer. `opts`: `listId`, `preset` (`myDay`/`important`). |
 | `clearList(taskId)` | `clearList` | Move a task back to unassigned ("Tasks"). |
+| `startOAuth(spec)` (2.2) | `startOAuth` | Open the system browser for an authorization flow. `spec`: `clientId`, `authUrl`, `redirectScheme` (e.g. `todobridge`), `redirectPath?` (default `oauth`), `state?`, `scope?`, `pluginId?`, `extraParams?`. |
+| `consumeOAuth(requestId)` (2.2) | `consumeOAuth` | Remove a stored result after reading it, so the code cannot be replayed. |
+
+### Native OAuth / Deep Link (2.2)
+
+Plugins that need authorization (Microsoft To Do migration, AI, Git, ...) can
+drive a native browser flow entirely through the bridge — no direct Dart or
+platform-channel access:
+
+1. The plugin calls `todo.startOAuth({ clientId, authUrl, redirectScheme,
+   state?, scope?, ... })`. The host builds the authorization URL
+   (`response_type=code`, `client_id`, `redirect_uri`, `state`, `scope`) and
+   opens the **system browser** (never an in-app WebView — the auth page is
+   untrusted plugin input).
+2. The identity provider redirects to `todobridge://oauth?code=...&state=...`.
+   Android's `MainActivity` intercepts that custom scheme via `onNewIntent`
+   and forwards the full URI to Dart over an EventChannel.
+3. The host parses `code`/`state`, matches `state` against the pending request
+   (forged callbacks with a mismatched state are discarded), and stores the
+   result in the snapshot.
+4. A later plugin handler reads `todo.oauthResult(requestId)` (or
+   `todo.oauthResults()`) to obtain the code, then calls
+   `todo.consumeOAuth(requestId)` so it cannot be replayed.
+
+The request id is the supplied `state` or a host-generated one; `startOAuth`
+returns `{ op, ok: true }` — the actual code arrives asynchronously through
+the snapshot, consistent with the bridge's synchronous-declarative model.
 
 Unknown ops, missing required args and failing plugins are ignored by the host.
 A handler's JSON return value is passed back to the caller untouched, so a

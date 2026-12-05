@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-05
+
+### Added
+
+- Native OAuth / deep-link bridge (API 2.2): plugins can call `startOAuth`
+  with `clientId`, `authUrl` and `redirectScheme`; the host opens the system
+  browser, Android intercepts the `todobridge://oauth` callback, validates the
+  returned `state`, and exposes the authorization code through
+  `oauthResult()` / `oauthResults()` in the snapshot. `consumeOAuth` prevents
+  code replay. Targets authorized plugins such as the Microsoft To Do
+  migration, AI and Git integrations.
+- `OAuthFlow` with injectable platform boundary, pure URL/callback helpers and
+  contract + integration tests; no new third-party dependencies.
+
 ## [0.7.1] - 2026-12-05
 
 ### Changed

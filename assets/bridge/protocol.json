@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "TodoBridge Host API",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Single source of truth for the host API exposed to plugins via require('todo'). The API version follows its own semantic-version track, independent of the app version. This file is consumed by the Dart contract tests to validate assets/bridge/todo-bridge.js.",
   "access": {
     "entry": "require('todo')",
@@ -27,7 +27,9 @@
     "homeCards",
     "quickActions",
     "sessionLog",
-    "todayTasks"
+    "todayTasks",
+    "oauthResult",
+    "oauthResults"
   ],
   "intents": {
     "addTodo": "addTodo",
@@ -56,6 +58,8 @@
     "openList": "openList",
     "openTask": "openTask",
     "openCompose": "openCompose",
-    "clearList": "clearList"
+    "clearList": "clearList",
+    "startOAuth": "startOAuth",
+    "consumeOAuth": "consumeOAuth"
   }
 }

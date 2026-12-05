@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:todo/models/plugin.dart';
 import 'package:todo/models/todo.dart';
+import 'package:todo/services/oauth_service.dart';
 import 'package:todo/services/plugin_manager.dart';
 import 'package:todo/services/plugin_runtime.dart';
 import 'package:todo/services/storage_service.dart';
@@ -28,13 +29,22 @@ class NavTarget {
 
 /// Single source of truth for tasks, lists, preferences and plugin state.
 class AppState extends ChangeNotifier {
-  AppState({StorageService? storage, PluginManager? pluginManager})
+  AppState({StorageService? storage, PluginManager? pluginManager, OAuthFlow? oauthFlow})
       : _storage = storage ?? StorageService(),
-        _pluginManager = pluginManager ?? PluginManager();
+        _pluginManager = pluginManager ?? PluginManager(),
+        _oauthFlow = oauthFlow ?? OAuthFlow() {
+    _oauthSub = _oauthFlow.results.listen((_) => notifyListeners());
+  }
 
   final StorageService _storage;
   final PluginManager _pluginManager;
   final Uuid _uuid = const Uuid();
+
+  /// Native OAuth / deep-link bridge, injectable for tests. Plugins start a
+  /// flow via an intent and read the code back from the snapshot.
+  final OAuthFlow _oauthFlow;
+  OAuthFlow get oauthFlow => _oauthFlow;
+  StreamSubscription<OAuthResult>? _oauthSub;
 
   /// Pre-seeded custom list. It is an ordinary list: it can be deleted.
   static const String inboxListId = 'inbox';
@@ -807,6 +817,12 @@ class AppState extends ChangeNotifier {
             .toList(),
         // Today's tasks (due today or created today), for dashboard plugins.
         'todayTasks': _todos.where((t) => t.isToday).map((t) => t.toJson()).toList(),
+        // OAuth results keyed by request id. A plugin reads back the code
+        // echoed by the identity provider after the native deep-link callback.
+        'oauthResults': <String, dynamic>{
+          for (final entry in _oauthFlow.latest.entries)
+            entry.key: entry.value.toJson(),
+        },
       };
 
   /// Executes a plugin intent against the real state.
@@ -816,6 +832,9 @@ class AppState extends ChangeNotifier {
   /// ignored so one bad plugin can never corrupt state or crash the host.
   /// Returns true when a known operation was applied.
   Future<bool> applyIntent(String op, Map<String, dynamic> args) async {
+    if (op == 'startOAuth' || op == 'consumeOAuth') {
+      return _applyOAuthIntent(op, args);
+    }
     if (op == 'logSession' || op == 'deleteSessionLog') {
       return _applySessionIntent(op, args);
     }
@@ -834,6 +853,35 @@ class AppState extends ChangeNotifier {
       return _applyCapabilityIntent(op, args);
     }
     return _applyTaskIntent(op, args);
+  }
+
+  /// OAuth / deep-link capability. `startOAuth` opens the system browser;
+  /// `consumeOAuth` removes a stored result after a plugin read it so a code
+  /// cannot be replayed.
+  Future<bool> _applyOAuthIntent(String op, Map<String, dynamic> args) async {
+    if (op == 'consumeOAuth') {
+      final id = args['requestId'] as String?;
+      if (id == null) return false;
+      return _oauthFlow.consume(id);
+    }
+    final clientId = args['clientId'] as String?;
+    final authUrl = args['authUrl'] as String?;
+    final redirectScheme = args['redirectScheme'] as String?;
+    if (clientId == null || authUrl == null || redirectScheme == null) return false;
+    final requestId = await _oauthFlow.start(
+      clientId: clientId,
+      authUrl: authUrl,
+      redirectScheme: redirectScheme,
+      redirectPath: args['redirectPath'] as String?,
+      state: args['state'] as String?,
+      scope: args['scope'] as String?,
+      pluginId: args['pluginId'] as String?,
+      extraParams: (args['extraParams'] as Map?)?.map(
+            (key, value) => MapEntry(key.toString(), value.toString()),
+          ) ??
+          const <String, String>{},
+    );
+    return requestId != null;
   }
 
   /// Plugin/task navigation and plugin toggling. These expose host
@@ -1088,6 +1136,7 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _oauthSub?.cancel();
     _pluginRuntime?.dispose();
     _navController.close();
     super.dispose();
