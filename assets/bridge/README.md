@@ -1,12 +1,12 @@
 # Plugin protocol
 
 A plugin is a plain directory with a standard `package.json`. Plugins are
-either installed by the user or **built-in**: the app ships three built-in
-plugins — the **Statistics Module** (`assets/plugins/stats/`, off by default),
-**Quick Actions** (`assets/plugins/quick-actions/`, on by default), and the
-**Network Module** (`assets/plugins/network/`, off by default). The first two
-drive the home screen; Quick Actions owns the pull-down tray; the Network
-Module is a switch-only capability plugin that gates all traffic.
+either installed by the user or **built-in**: the app bundles a small set of
+built-in plugins under `assets/plugins/`. That set can grow over time, so see
+the manifest files in that folder (or `PluginManager.builtinFolders`) for the
+current list rather than relying on prose. Built-ins may contribute home
+cards, the pull-down quick-action tray, or act as switch-only capability
+plugins that gate traffic.
 Built-ins follow the exact same manifest, runtime and API path as installed
 plugins — they are only different in policy: they are pre-bundled, their
 initial state comes from `todoPlugin.defaultEnabled`, they can be toggled

@@ -6,8 +6,10 @@ A monochrome, plugin-powered general todo app built with the
 [CPF Flutter fork](https://gitcode.com/CPF-Flutter/flutter_flutter). Android is
 the active target; HarmonyOS NEXT (`ohos/`) is reserved as a placeholder.
 
-The core app is a general todo list. It ships with no built-in plugins, goals
-or feature tabs. Install plugins to add tabs, goals and quick actions.
+The core app is a general todo list with no hard-coded goals or feature tabs.
+A small set of optional built-in modules, built with the same public plugin
+API, ships with the app; all of them can be turned off. Install plugins to add
+more tabs, goals and quick actions.
 
 ## Features
 

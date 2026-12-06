@@ -25,8 +25,9 @@ Examples of unacceptable behavior:
 
 ## Enforcement
 
-Instances of abusive behavior may be reported to the project maintainers.
-All complaints will be reviewed and investigated promptly and fairly.
+Instances of abusive behavior may be reported to the project maintainers at
+**url9_npm@163.com**. All complaints will be reviewed and investigated promptly
+and fairly.
 
 This Code of Conduct is adapted from the [Contributor Covenant][homepage],
 version 2.1.
