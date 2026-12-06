@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: Plugin protocol
-    url: https://github.com/url9/To-Do/blob/main/docs/PLUGIN_PROTOCOL.md
+    url: https://github.com/url9/To-Do/blob/main/assets/bridge/README.md
     about: Read the plugin contract before proposing a plugin.
