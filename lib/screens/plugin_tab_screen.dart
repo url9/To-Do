@@ -829,7 +829,9 @@ class _GoalTile extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final locale = l10n.localeName;
 
-    final title = manifestGoal.title.get(locale);
+    // Plugin-provided goal rows carry their own title (e.g. user-created goals
+    // whose id has no manifest entry); only fall back to the manifest title.
+    final title = (row['title'] as String?) ?? manifestGoal.title.get(locale);
     final minutes = row['minutes'] is Map
         ? Map<String, dynamic>.from(row['minutes'] as Map)
         : const <String, dynamic>{};

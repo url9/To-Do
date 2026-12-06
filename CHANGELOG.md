@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.1] - 2026-12-06
+
+### Fixed
+
+- Plugin goal tiles now show the row-supplied `title` when present, so
+  user-created goals (which have no manifest entry) display their real name
+  instead of their internal id. Manifest goals still fall back to the localized
+  manifest title. No Bridge API change (still 3.1.0).
+
 ## [0.13.0] - 2026-12-05
 
 ### Added (Bridge API 3.1.0, non-breaking)
