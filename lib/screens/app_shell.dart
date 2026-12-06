@@ -78,7 +78,7 @@ class _AppShellState extends State<AppShell> {
     final state = context.watch<AppState>();
 
     final pluginTabs = <PluginTab>[
-      for (final plugin in state.enabledPlugins) ...plugin.manifest.tabs,
+      for (final plugin in state.enabledPlugins) ...state.tabsFor(plugin),
     ];
 
     final labels = <String>[

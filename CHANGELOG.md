@@ -5,6 +5,23 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0] - 2026-12-06
+
+### Added (Bridge API 3.2.0, non-breaking)
+
+- **Dynamic plugin contributions.** Plugins can declare `contributes` in JS via
+  `describe()` (host now calls it at load as a baseline) and replace their own
+  `quickActions` / `homeCards` / `goals` / `tabs` at runtime with
+  `plugins.setContributions(partial)`. An empty array withdraws a type. The host
+  stamps the caller id so overrides cannot cross plugins; overrides are
+  persisted and survive reload/import/uninstall, while the `describe()` baseline
+  refreshes each launch. The tray, home cards, tabs and the plugin screen's
+  contribution counts all read the live value.
+- **Built-in Quick Actions plugin upgraded to v1.1.0**: contributions are now
+  built dynamically and the tray refreshes immediately when the Statistics
+  module is toggled (demonstrating the API 3.2 path with the public API only).
+- Application version advances to 0.14.0; Bridge API advances 3.1.0 -> 3.2.0.
+
 ## [0.13.1] - 2026-12-06
 
 ### Fixed

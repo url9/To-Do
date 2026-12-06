@@ -11,7 +11,9 @@
  * auth/storage). Reads are synchronous clones; writes are intents; net.* async
  * methods return real Promises / AsyncIterables driven by the single host
  * gateway. API 3.1 adds the storage namespace: one isolated JSON document per
- * plugin, injected as __TODO_STORAGE__ and written through intents.
+ * plugin, injected as __TODO_STORAGE__ and written through intents. API 3.2
+ * makes contributions dynamic: plugins can replace their own quickActions /
+ * homeCards / goals / tabs at runtime via plugins.setContributions().
  */
 (function (global) {
   if (typeof global.__TODO_INTENTS__ === 'undefined') global.__TODO_INTENTS__ = [];
@@ -67,7 +69,7 @@
   var api = {
     // Host API version. 3.0 removed the flat surface; 3.1 adds per-plugin
     // storage (non-breaking: new namespace + intents only).
-    version: '3.1.0',
+    version: '3.2.0',
 
     // ---- Tasks ------------------------------------------------------------
     tasks: {
@@ -143,7 +145,15 @@
       all: function () { return clone(snapshot().plugins || []); },
       homeCards: function () { return clone(snapshot().homeCards || []); },
       quickActions: function () { return clone(snapshot().quickActions || []); },
-      toggle: function (id, enabled) { return intent('togglePlugin', { id: id, enabled: enabled }); }
+      toggle: function (id, enabled) { return intent('togglePlugin', { id: id, enabled: enabled }); },
+      // Replace this plugin's own runtime contributions. The partial object may
+      // contain quickActions / homeCards / goals / tabs arrays; only the keys
+      // present are replaced, others keep their manifest or prior values. Pass
+      // an empty array to withdraw a contribution type. The host stamps the
+      // calling plugin id, so a plugin can never edit another's contributions.
+      setContributions: function (partial) {
+        return intent('setContributions', { contributions: partial || {} });
+      }
     },
 
     // ---- Navigation -------------------------------------------------------

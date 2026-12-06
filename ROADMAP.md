@@ -54,8 +54,9 @@ stay in the host so plugins cannot bypass it, same idea as the HTTP gateway):
 - Provide a clear/purge entry point.
 
 **Versioning (only if it ever happens):** if new `todo.storageAdmin.*` methods
-or intents are added, treat it as an API 3.2 additive change → app v0.14.0,
-**no `!`** (non-breaking).
+or intents are added, treat it as an additive change (next free API/app
+version at the time — API 3.2 / v0.14.0 are already used by dynamic
+contributions), **no `!`** (non-breaking).
 
 **Open questions (unresolved; no decision has been made on any of them):**
 

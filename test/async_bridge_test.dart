@@ -47,11 +47,12 @@ void main() {
           authAuthorize: typeof TodoBridge.auth.authorize,
           storageGet: typeof TodoBridge.storage.get,
           storagePut: typeof TodoBridge.storage.put,
-          storageRemove: typeof TodoBridge.storage.remove
+          storageRemove: typeof TodoBridge.storage.remove,
+          setContributions: typeof TodoBridge.plugins.setContributions
         }));
       ''');
       final value = jsonDecode(out) as Map<String, dynamic>;
-      expect(value['version'], '3.1.0');
+      expect(value['version'], '3.2.0');
       expect(value['flat'], 'undefined', reason: 'flat API must be gone in v3');
       expect(value['tasksAll'], 'function');
       expect(value['netFetch'], 'function');
@@ -62,6 +63,7 @@ void main() {
       expect(value['storageGet'], 'function');
       expect(value['storagePut'], 'function');
       expect(value['storageRemove'], 'function');
+      expect(value['setContributions'], 'function');
     });
 
     test('storage read returns an isolated clone and writes are intents', () {

@@ -53,9 +53,10 @@ void main() {
       expect(state.enabledQuickActions.isNotEmpty, isTrue);
     });
 
-    test('built-in plugin version is 1.0.0 (not the API version)', () {
+    test('built-in plugin versions follow semver independently of the API version', () {
       final qa = state.plugins.firstWhere((p) => p.manifest.id == 'builtin.quickActions');
-      expect(qa.manifest.version, '1.0.0');
+      // v1.1.0 added dynamic contributions; stats/network stayed at 1.0.0.
+      expect(qa.manifest.version, '1.1.0');
       final stats = state.plugins.firstWhere((p) => p.manifest.id == 'builtin.stats');
       expect(stats.manifest.version, '1.0.0');
     });

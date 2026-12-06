@@ -176,6 +176,9 @@ class _PluginCard extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
     final manifest = record.manifest;
+    // Counts reflect live runtime contributions, not just the static manifest,
+    // so a plugin that changes its contributions stays truthfully represented.
+    final counts = context.read<AppState>().contributionCounts(record);
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
@@ -204,9 +207,9 @@ class _PluginCard extends StatelessWidget {
             children: [
               _tag('${l10n.pluginVersion} ${manifest.version}'),
               if (builtin) _tag(l10n.builtin),
-              _tag('${manifest.goals.length} ${l10n.contributionGoals}'),
-              _tag('${manifest.actions.length} ${l10n.contributionActions}'),
-              _tag('${manifest.homeCards.length} ${l10n.contributionCards}'),
+              _tag('${counts.$1} ${l10n.contributionGoals}'),
+              _tag('${counts.$2} ${l10n.contributionActions}'),
+              _tag('${counts.$3} ${l10n.contributionCards}'),
               _tag(record.source),
             ],
           ),

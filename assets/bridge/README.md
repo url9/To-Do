@@ -181,7 +181,7 @@ synchronous and crash-safe: a plugin never calls Dart directly. It reads a
 snapshot and records **intents** that the host validates and applies after the
 handler returns. A throwing or malformed plugin cannot corrupt host state.
 
-## Host API — `require('todo')` (v3.1)
+## Host API — `require('todo')` (v3.2)
 
 `require('todo')` always returns the bridge object (in a plain script it is an
 empty stub; the host injects the real bridge before every handler call).
@@ -202,13 +202,13 @@ returns; each returns `{ op, ok: true }`.
 | `smart` | `myDay`, `important`, `planned`, `tasks`, `get` |
 | `stats` | `get`, `sessions`, `sessionLog`, `logSpan`, `logMinutes`, `removeSpan` |
 | `settings` | `get`, `setThemeMode`, `setLocale`, `setConfirmBeforeDelete`, `setWeekStartsOnMonday`, `setShowEmptySmartLists`, `setNotificationsEnabled` |
-| `plugins` | `all`, `homeCards`, `quickActions`, `toggle` |
+| `plugins` | `all`, `homeCards`, `quickActions`, `toggle`, `setContributions` (API 3.2) |
 | `nav` | `openList`, `openTask`, `openCompose`, `openSmartList`, `clearList` |
 | `net` | `fetch`, `batch`, `stream`, `result`, `results`, `consume`, `cancel`, `cancelAll` |
 | `auth` | `authorize`, `result`, `results`, `consume` |
 | `storage` | `get`, `put`, `remove` (API 3.1) |
 
-The top-level `version` string is the host API version (`3.1.0`), on its own
+The top-level `version` string is the host API version (`3.2.0`), on its own
 semantic-version track independent of the app version.
 
 ### Tasks & lists (namespace `tasks` / `lists`)
@@ -318,6 +318,35 @@ hanging the app. The gateway still enforces HTTPS + the user's host allow-list
 
 Installing plugins from npm is a host action initiated by the user — not
 plugin traffic — and is intentionally out of scope of this gateway.
+
+### Dynamic contributions (API 3.2)
+
+Contributions are no longer limited to the static `package.json` manifest. A
+plugin can declare its contributions in JS from the `describe()` handler
+(`return { contributes: { quickActions: [...], homeCards: [...], goals: [...], tabs: [...] } }`),
+which the host calls at load as a baseline; it can also replace them at runtime:
+
+```js
+var todo = require('todo');
+// Replace only the listed types; an empty array withdraws that type.
+todo.plugins.setContributions({
+  quickActions: [{ id: 'x', title: { en: 'X', zh: 'X' }, icon: 'bolt', handler: 'run' }],
+  homeCards: []
+});
+```
+
+- `plugins.setContributions(partial)` applies a `setContributions` intent. Only
+  `quickActions` / `homeCards` / `goals` / `tabs` are accepted; each must be an
+  array of objects. The host stamps the calling plugin id, so a plugin can only
+  change its own contributions.
+- The tray, home cards, tabs and the plugin screen's contribution counts all
+  read the live value (override, else `describe()` baseline, else manifest).
+- Overrides persist across reloads, app-data import/export and uninstall; the
+  `describe()` baseline is refreshed each launch so a plugin shipping with a
+  new app version picks up its new declaration. A persisted
+  `setContributions()` override takes priority over that baseline.
+- The built-in Quick Actions plugin (v1.1.0) uses this to add a shortcut while
+  the Statistics module is on and refresh the tray immediately on toggle.
 
 ### Per-plugin storage (namespace `storage`, API 3.1)
 

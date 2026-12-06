@@ -88,6 +88,19 @@ class AppState extends ChangeNotifier {
   Map<String, Map<String, dynamic>> _pluginStorage = <String, Map<String, dynamic>>{};
   static const int _pluginStorageLimit = 64 * 1024; // per-plugin document cap
 
+  /// Per-plugin runtime contribution overrides, keyed by plugin id. Each value
+  /// is a partial contributions map (quickActions/homeCards/goals/tabs arrays);
+  /// only the keys present override the manifest, and an empty array withdraws
+  /// that contribution type. Persisted so overrides survive reloads; uninstall
+  /// deliberately keeps them so a reinstall restores the same contributions.
+  Map<String, Map<String, dynamic>> _pluginContributions = <String, Map<String, dynamic>>{};
+
+  /// Baseline contributions declared by each plugin's `describe()` at load
+  /// time. In-memory only: refreshed every launch so a built-in plugin that
+  /// ships with a new app version picks up its new declaration. Persisted
+  /// [setContributions] overrides take priority over this baseline.
+  Map<String, Map<String, dynamic>> _describedContributions = <String, Map<String, dynamic>>{};
+
   ThemeMode _themeMode = ThemeMode.system;
   Locale _locale = const Locale('zh');
 
@@ -164,10 +177,71 @@ class AppState extends ChangeNotifier {
   List<PluginRecord> get enabledPlugins => _plugins.where((p) => p.enabled).toList();
   List<PluginRecord> get builtinPlugins => _plugins.where((p) => p.builtin).toList();
 
+  /// Returns the override list for a plugin's contribution type, or null when
+  /// the plugin has not overridden it. An empty override list is returned as
+  /// an empty (non-null) list, which is how a plugin withdraws a contribution.
+  List<Map<String, dynamic>>? _contributionOverride(String pluginId, String key) {
+    // Persisted setContributions() overrides win; otherwise fall back to the
+    // describe() baseline refreshed at load. A key present with an empty list
+    // is a deliberate withdrawal and must not fall through to the baseline.
+    for (final layer in <Map<String, Map<String, dynamic>>>[
+      _pluginContributions,
+      _describedContributions,
+    ]) {
+      final override = layer[pluginId];
+      if (override == null || !override.containsKey(key)) continue;
+      final value = override[key];
+      if (value is! List) return null;
+      return value
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    }
+    return null;
+  }
+
+  List<PluginHomeCard> homeCardsFor(PluginRecord record) {
+    final override = _contributionOverride(record.manifest.id, 'homeCards');
+    return override != null
+        ? override.map(PluginHomeCard.fromJson).toList()
+        : record.manifest.homeCards;
+  }
+
+  List<PluginAction> quickActionsFor(PluginRecord record) {
+    final override = _contributionOverride(record.manifest.id, 'quickActions');
+    return override != null
+        ? override.map(PluginAction.fromJson).toList()
+        : record.manifest.actions;
+  }
+
+  List<PluginGoal> goalsFor(PluginRecord record) {
+    final override = _contributionOverride(record.manifest.id, 'goals');
+    return override != null
+        ? override.map(PluginGoal.fromJson).toList()
+        : record.manifest.goals;
+  }
+
+  List<PluginTab> tabsFor(PluginRecord record) {
+    final override = _contributionOverride(record.manifest.id, 'tabs');
+    return override != null
+        ? override.map((e) => PluginTab.fromJson(e, record.manifest.id)).toList()
+        : record.manifest.tabs;
+  }
+
+  /// Contribution counts for the plugin screen — reflects live overrides, not
+  /// just the static manifest, so the UI stays truthful after a plugin changes
+  /// its contributions at runtime.
+  (int goals, int actions, int cards, int tabs) contributionCounts(PluginRecord record) => (
+        goalsFor(record).length,
+        quickActionsFor(record).length,
+        homeCardsFor(record).length,
+        tabsFor(record).length,
+      );
+
   /// All home cards contributed by enabled plugins, paired with their owner.
   List<(PluginRecord, PluginHomeCard)> get enabledHomeCards => <(PluginRecord, PluginHomeCard)>[
         for (final record in enabledPlugins)
-          for (final card in record.manifest.homeCards) (record, card),
+          for (final card in homeCardsFor(record)) (record, card),
       ];
 
   /// All quick actions contributed by enabled plugins, paired with their owner.
@@ -175,7 +249,7 @@ class AppState extends ChangeNotifier {
   /// shortcut through the same public contribution point as the built-in.
   List<(PluginRecord, PluginAction)> get enabledQuickActions => <(PluginRecord, PluginAction)>[
         for (final record in enabledPlugins)
-          for (final action in record.manifest.actions) (record, action),
+          for (final action in quickActionsFor(record)) (record, action),
       ];
 
   /// The single switch that owns the whole pull-down capability: the built-in
@@ -236,13 +310,8 @@ class AppState extends ChangeNotifier {
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
-        _pluginStorage = (data['pluginStorage'] as Map? ?? const <String, dynamic>{})
-            .map((key, value) => MapEntry(
-                  '$key',
-                  value is Map
-                      ? Map<String, dynamic>.from(value)
-                      : <String, dynamic>{},
-                ));
+        _pluginStorage = _decodePluginMap(data['pluginStorage']);
+        _pluginContributions = _decodePluginMap(data['pluginContributions']);
         _themeMode = _decodeTheme(data['themeMode'] as String?);
         final language = data['language'] as String? ?? 'zh';
         _locale = Locale(language);
@@ -299,8 +368,76 @@ class AppState extends ChangeNotifier {
     _plugins = all;
     _loaded = true;
     _syncNetworkGateway();
+    await _refreshDescribedContributions();
     notifyListeners();
   }
+
+  /// Asks each enabled plugin for its `describe().contributes` and stores it as
+  /// the in-memory baseline. This connects the previously dormant
+  /// [PluginRuntime.contributions] path: a plugin can declare contributions in
+  /// JS instead of (or in addition to) its static manifest. Failures are
+  /// isolated per plugin — a broken `describe` never blocks startup. Persisted
+  /// setContributions() overrides still take priority over this baseline.
+  Future<void> _refreshDescribedContributions() async {
+    final described = <String, Map<String, dynamic>>{};
+    for (final record in enabledPlugins) {
+      try {
+        final contributes = await pluginRuntime.contributions(record);
+        if (contributes == null) continue;
+        final clean = <String, dynamic>{};
+        for (final key in _contributionKeys) {
+          if (contributes[key] is! List) continue;
+          final declared = (contributes[key] as List)
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+          // describe() decides WHICH entries exist (omitting one withdraws it),
+          // while the manifest fills in any field the JS declaration omitted.
+          // Built-in describe() blocks historically omit localized titles, so
+          // this merge keeps the UI labels intact without forcing a rewrite.
+          final manifestEntries = _manifestContributionRows(record.manifest, key);
+          clean[key] = declared.map((row) {
+            final id = row['id'];
+            final base = manifestEntries.firstWhere(
+              (m) => m['id'] == id,
+              orElse: () => <String, dynamic>{},
+            );
+            return <String, dynamic>{...base, ...row};
+          }).toList();
+        }
+        if (clean.isNotEmpty) described[record.manifest.id] = clean;
+      } catch (_) {
+        // A plugin's broken describe() must not crash the app.
+      }
+    }
+    _describedContributions = described;
+  }
+
+  /// JSON rows of a contribution type from a manifest, for field backfill.
+  static List<Map<String, dynamic>> _manifestContributionRows(
+    PluginManifest manifest,
+    String key,
+  ) {
+    final rows = switch (key) {
+      'quickActions' => manifest.actions.map((e) => e.toJson()),
+      'homeCards' => manifest.homeCards.map((e) => e.toJson()),
+      'goals' => manifest.goals.map((e) => e.toJson()),
+      'tabs' => manifest.tabs.map((e) => e.toJson()),
+      _ => const <Map<String, dynamic>>[],
+    };
+    return rows.toList();
+  }
+
+  /// Parses a persisted map-of-maps: { pluginId: { key: value } }.
+  static Map<String, Map<String, dynamic>> _decodePluginMap(dynamic raw) =>
+      (raw as Map? ?? const <String, dynamic>{}).map(
+        (key, value) => MapEntry(
+          '$key',
+          value is Map
+              ? Map<String, dynamic>.from(value)
+              : <String, dynamic>{},
+        ),
+      );
 
   ThemeMode _decodeTheme(String? value) => switch (value) {
         'light' => ThemeMode.light,
@@ -315,6 +452,7 @@ class AppState extends ChangeNotifier {
       'sessions': _sessions,
       'sessionLog': _sessionLog,
       'pluginStorage': _pluginStorage,
+      'pluginContributions': _pluginContributions,
       'themeMode': switch (_themeMode) {
         ThemeMode.light => 'light',
         ThemeMode.dark => 'dark',
@@ -856,14 +994,10 @@ class AppState extends ChangeNotifier {
     final language = data['language'] as String? ?? 'zh';
     _locale = Locale(language);
     // Restore plugin storage too, otherwise a subsequent persist() would wipe
-    // the imported documents with the current in-memory (empty) store.
-    _pluginStorage = (data['pluginStorage'] as Map? ?? const <String, dynamic>{})
-        .map((key, value) => MapEntry(
-              '$key',
-              value is Map
-                  ? Map<String, dynamic>.from(value)
-                  : <String, dynamic>{},
-            ));
+    // the imported documents with the current in-memory (empty) store. Runtime
+    // contribution overrides travel with the data for the same reason.
+    _pluginStorage = _decodePluginMap(data['pluginStorage']);
+    _pluginContributions = _decodePluginMap(data['pluginContributions']);
     await persist();
     notifyListeners();
   }
@@ -975,6 +1109,9 @@ class AppState extends ChangeNotifier {
     if (op == 'storagePut' || op == 'storageRemove') {
       return _applyStorageIntent(op, args);
     }
+    if (op == 'setContributions') {
+      return _applyContributionsIntent(args);
+    }
     if (op == 'startOAuth' || op == 'consumeOAuth') {
       return _applyOAuthIntent(op, args);
     }
@@ -1030,6 +1167,44 @@ class AppState extends ChangeNotifier {
         return true;
     }
     return false;
+  }
+
+  /// Runtime contribution overrides written by `plugins.setContributions`.
+  /// Caller identity is stamped by PluginRuntime (host-owned), so a plugin can
+  /// only replace its own contributions. Only the four known contribution keys
+  /// are accepted; each must be a list of objects. An empty list withdraws that
+  /// type. The partial map is stored as-is and persisted, so overrides survive
+  /// reloads; the host keeps them across uninstall for reinstall symmetry.
+  static const List<String> _contributionKeys = <String>[
+    'quickActions', 'homeCards', 'goals', 'tabs',
+  ];
+  static const int _contributionsLimit = 64 * 1024;
+
+  Future<bool> _applyContributionsIntent(Map<String, dynamic> args) async {
+    final pluginId = args['__pluginId'] as String?;
+    if (pluginId == null || pluginId.isEmpty) return false;
+    final partial = args['contributions'] is Map
+        ? Map<String, dynamic>.from(args['contributions'] as Map)
+        : null;
+    if (partial == null || partial.isEmpty) return false;
+
+    final clean = <String, dynamic>{};
+    for (final entry in partial.entries) {
+      if (!_contributionKeys.contains(entry.key)) continue;
+      if (entry.value is! List) return false;
+      clean[entry.key] = (entry.value as List)
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    }
+    if (clean.isEmpty) return false;
+    if (jsonEncode(clean).length > _contributionsLimit) return false;
+
+    _pluginContributions = Map<String, Map<String, dynamic>>.of(_pluginContributions)
+      ..[pluginId] = clean;
+    notifyListeners();
+    await persist();
+    return true;
   }
 
   /// OAuth / deep-link capability. `startOAuth` opens the system browser;
