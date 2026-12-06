@@ -53,9 +53,10 @@ Future agents must leave existing history untouched and apply these rules only
 to new commits.
 
 - Version suffix `(API X.Y, vA.B.C)` / `(vA.B.C)` is standardized **from
-  `v0.9.0` (API 2.3)** onward. The three earlier outliers (`v0.6.0`, `v0.7.0`,
-  `v0.11.0`) were reworded once at that time; earlier commits keep their
-  original subjects.
+  `v0.9.0` (API 2.3)** onward; commits before that point keep their original
+  subjects. Historical anomaly: `v0.11.0` (`077d683`) mentions `API 2.4` in its
+  subject body as well as in the suffix. It is retained unchanged under the
+  no-rewrite policy and is not the model to follow.
 - Breaking-change marker `<type>!:` applies **from Bridge API 3.0.0
   (`v0.12.0`, commit `b847ebd`)** onward. Earlier breaking commits (all API 2.x
   bumps) do not carry `!` and must not be edited to add it.
