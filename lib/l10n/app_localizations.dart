@@ -1417,6 +1417,168 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Check the form'**
   String get formInvalid;
+
+  /// No description provided for @storageTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Storage'**
+  String get storageTitle;
+
+  /// No description provided for @storageSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Budget shared by installed plugins'**
+  String get storageSubtitle;
+
+  /// No description provided for @storageUsedOf.
+  ///
+  /// In en, this message translates to:
+  /// **'Used {used} / {total} MB'**
+  String storageUsedOf(String used, String total);
+
+  /// No description provided for @storageFree.
+  ///
+  /// In en, this message translates to:
+  /// **'Available'**
+  String get storageFree;
+
+  /// No description provided for @storageSegmentHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Each segment is a plugin'**
+  String get storageSegmentHint;
+
+  /// No description provided for @storageSortBy.
+  ///
+  /// In en, this message translates to:
+  /// **'Sort by'**
+  String get storageSortBy;
+
+  /// No description provided for @storageSortSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Size'**
+  String get storageSortSize;
+
+  /// No description provided for @storageSortLastUsed.
+  ///
+  /// In en, this message translates to:
+  /// **'Last used'**
+  String get storageSortLastUsed;
+
+  /// No description provided for @storageLastUsed.
+  ///
+  /// In en, this message translates to:
+  /// **'Last used'**
+  String get storageLastUsed;
+
+  /// No description provided for @storageNeverUsed.
+  ///
+  /// In en, this message translates to:
+  /// **'Never used'**
+  String get storageNeverUsed;
+
+  /// No description provided for @storageNoPlugins.
+  ///
+  /// In en, this message translates to:
+  /// **'No installed plugins'**
+  String get storageNoPlugins;
+
+  /// No description provided for @storageNoPluginsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Install a plugin to allocate part of the 500MB budget.'**
+  String get storageNoPluginsHint;
+
+  /// No description provided for @storageDetailTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'Total'**
+  String get storageDetailTotal;
+
+  /// No description provided for @storageDetailPlugin.
+  ///
+  /// In en, this message translates to:
+  /// **'Plugin'**
+  String get storageDetailPlugin;
+
+  /// No description provided for @storageDetailData.
+  ///
+  /// In en, this message translates to:
+  /// **'Data'**
+  String get storageDetailData;
+
+  /// No description provided for @storageDetailCache.
+  ///
+  /// In en, this message translates to:
+  /// **'Cache'**
+  String get storageDetailCache;
+
+  /// No description provided for @storageClearCache.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear cache'**
+  String get storageClearCache;
+
+  /// No description provided for @storageCacheCleared.
+  ///
+  /// In en, this message translates to:
+  /// **'Cache cleared'**
+  String get storageCacheCleared;
+
+  /// No description provided for @storageQuota.
+  ///
+  /// In en, this message translates to:
+  /// **'Quota'**
+  String get storageQuota;
+
+  /// No description provided for @storageQuotaAdjust.
+  ///
+  /// In en, this message translates to:
+  /// **'Adjust quota'**
+  String get storageQuotaAdjust;
+
+  /// No description provided for @storageQuotaHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Equal share is {share} MB. The sum across all plugins cannot exceed 500 MB.'**
+  String storageQuotaHint(String share);
+
+  /// No description provided for @storageQuotaSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Quota saved'**
+  String get storageQuotaSaved;
+
+  /// No description provided for @storageQuotaRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot exceed 500 MB total'**
+  String get storageQuotaRejected;
+
+  /// No description provided for @storageTotalLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Total limit'**
+  String get storageTotalLimit;
+
+  /// No description provided for @storageDefaultQuota.
+  ///
+  /// In en, this message translates to:
+  /// **'Default per plugin'**
+  String get storageDefaultQuota;
+
+  /// No description provided for @storagePluginDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Disabled'**
+  String get storagePluginDisabled;
+
+  /// No description provided for @storageMB.
+  ///
+  /// In en, this message translates to:
+  /// **'MB'**
+  String get storageMB;
 }
 
 class _AppLocalizationsDelegate

@@ -685,4 +685,89 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get formInvalid => '请检查表单';
+
+  @override
+  String get storageTitle => '存储';
+
+  @override
+  String get storageSubtitle => '已安装插件共享的额度';
+
+  @override
+  String storageUsedOf(String used, String total) {
+    return '已用 $used / $total MB';
+  }
+
+  @override
+  String get storageFree => '可用';
+
+  @override
+  String get storageSegmentHint => '每一段代表一个插件';
+
+  @override
+  String get storageSortBy => '排序方式';
+
+  @override
+  String get storageSortSize => '大小';
+
+  @override
+  String get storageSortLastUsed => '上次使用';
+
+  @override
+  String get storageLastUsed => '上次使用';
+
+  @override
+  String get storageNeverUsed => '从未使用';
+
+  @override
+  String get storageNoPlugins => '没有已安装的插件';
+
+  @override
+  String get storageNoPluginsHint => '安装插件后会为其分配 500MB 额度中的一份。';
+
+  @override
+  String get storageDetailTotal => '总计';
+
+  @override
+  String get storageDetailPlugin => '插件';
+
+  @override
+  String get storageDetailData => '数据';
+
+  @override
+  String get storageDetailCache => '缓存';
+
+  @override
+  String get storageClearCache => '清空缓存';
+
+  @override
+  String get storageCacheCleared => '缓存已清空';
+
+  @override
+  String get storageQuota => '配额';
+
+  @override
+  String get storageQuotaAdjust => '调整配额';
+
+  @override
+  String storageQuotaHint(String share) {
+    return '平均份额为 $share MB。所有插件的配额总和不能超过 500 MB。';
+  }
+
+  @override
+  String get storageQuotaSaved => '配额已保存';
+
+  @override
+  String get storageQuotaRejected => '不能超过 500 MB 总额';
+
+  @override
+  String get storageTotalLimit => '总上限';
+
+  @override
+  String get storageDefaultQuota => '每插件默认';
+
+  @override
+  String get storagePluginDisabled => '已关闭';
+
+  @override
+  String get storageMB => 'MB';
 }

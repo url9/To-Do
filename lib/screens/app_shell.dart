@@ -9,6 +9,7 @@ import 'package:todo/screens/home_screen.dart';
 import 'package:todo/screens/plugin_screen.dart';
 import 'package:todo/screens/plugin_tab_screen.dart';
 import 'package:todo/screens/settings_screen.dart';
+import 'package:todo/screens/storage_screen.dart';
 import 'package:todo/screens/task_list_screen.dart';
 
 /// Bottom-navigation shell. The core app has three fixed destinations —
@@ -41,6 +42,12 @@ class _AppShellState extends State<AppShell> {
 
   void _onNavTarget(NavTarget target) {
     if (!mounted) return;
+    if (target.kind == 'storage') {
+      // The Storage Module entry lives in Settings; open the management page
+      // on top of the shell without disturbing the current tab.
+      Navigator.of(context).push(_pageRoute(const StorageScreen()));
+      return;
+    }
     setState(() => _index = 0);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;

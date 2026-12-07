@@ -181,7 +181,7 @@ synchronous and crash-safe: a plugin never calls Dart directly. It reads a
 snapshot and records **intents** that the host validates and applies after the
 handler returns. A throwing or malformed plugin cannot corrupt host state.
 
-## Host API — `require('todo')` (v3.2)
+## Host API — `require('todo')` (v3.3)
 
 `require('todo')` always returns the bridge object (in a plain script it is an
 empty stub; the host injects the real bridge before every handler call).
@@ -203,12 +203,12 @@ returns; each returns `{ op, ok: true }`.
 | `stats` | `get`, `sessions`, `sessionLog`, `logSpan`, `logMinutes`, `removeSpan` |
 | `settings` | `get`, `setThemeMode`, `setLocale`, `setConfirmBeforeDelete`, `setWeekStartsOnMonday`, `setShowEmptySmartLists`, `setNotificationsEnabled` |
 | `plugins` | `all`, `homeCards`, `quickActions`, `toggle`, `setContributions` (API 3.2) |
-| `nav` | `openList`, `openTask`, `openCompose`, `openSmartList`, `clearList` |
+| `nav` | `openList`, `openTask`, `openCompose`, `openSmartList`, `clearList`, `openStorage` (API 3.3) |
 | `net` | `fetch`, `batch`, `stream`, `result`, `results`, `consume`, `cancel`, `cancelAll` |
 | `auth` | `authorize`, `result`, `results`, `consume` |
-| `storage` | `get`, `put`, `remove` (API 3.1) |
+| `storage` | `get`, `put`, `remove` (API 3.1); `cacheGet`, `cachePut`, `cacheRemove`, `info`, `admin` (API 3.3) |
 
-The top-level `version` string is the host API version (`3.2.0`), on its own
+The top-level `version` string is the host API version (`3.3.0`), on its own
 semantic-version track independent of the app version.
 
 ### Tasks & lists (namespace `tasks` / `lists`)
@@ -323,7 +323,7 @@ plugin traffic — and is intentionally out of scope of this gateway.
 
 Contributions are no longer limited to the static `package.json` manifest. A
 plugin can declare its contributions in JS from the `describe()` handler
-(`return { contributes: { quickActions: [...], homeCards: [...], goals: [...], tabs: [...] } }`),
+(`return { contributes: { quickActions: [...], homeCards: [...], goals: [...], tabs: [...], settingsEntries: [...] } }`),
 which the host calls at load as a baseline; it can also replace them at runtime:
 
 ```js
@@ -336,11 +336,16 @@ todo.plugins.setContributions({
 ```
 
 - `plugins.setContributions(partial)` applies a `setContributions` intent. Only
-  `quickActions` / `homeCards` / `goals` / `tabs` are accepted; each must be an
-  array of objects. The host stamps the calling plugin id, so a plugin can only
-  change its own contributions.
-- The tray, home cards, tabs and the plugin screen's contribution counts all
-  read the live value (override, else `describe()` baseline, else manifest).
+  `quickActions` / `homeCards` / `goals` / `tabs` / `settingsEntries` (API 3.3)
+  are accepted; each must be an array of objects. The host stamps the calling
+  plugin id, so a plugin can only change its own contributions.
+- `settingsEntries` are list items at the top of the Settings page. Each entry
+  is `{ id, title: {en,zh}, icon, handler }`; tapping it invokes `handler` on
+  the owning plugin through the bridge. The built-in Storage Module uses this
+  to contribute the "Storage" entry, which calls `nav.openStorage()`.
+- The tray, home cards, tabs, Settings entries and the plugin screen's
+  contribution counts all read the live value (override, else `describe()`
+  baseline, else manifest).
 - Overrides persist across reloads, app-data import/export and uninstall; the
   `describe()` baseline is refreshed each launch so a plugin shipping with a
   new app version picks up its new declaration. A persisted
@@ -348,26 +353,44 @@ todo.plugins.setContributions({
 - The built-in Quick Actions plugin (v1.1.0) uses this to add a shortcut while
   the Statistics module is on and refresh the tray immediately on toggle.
 
-### Per-plugin storage (namespace `storage`, API 3.1)
+### Per-plugin storage & cache (namespace `storage`, API 3.1/3.3)
 
-A plugin can persist one isolated JSON document across handler calls and app
-restarts. This is the storage primitive behind editable goals/habits/schedules;
-the host stays generic and knows nothing about the data's meaning.
+A plugin can persist one isolated **data** document and one isolated **cache**
+document across handler calls and app restarts. This is the storage primitive
+behind editable goals/habits/schedules; the host stays generic and knows
+nothing about the data's meaning.
 
-- `todo.storage.get()` — returns a **clone** of this plugin's document (or `{}`
-  on first use). Mutating the result does not write anything.
-- `todo.storage.put(document)` — replaces the whole document via a `storagePut`
-  intent. The host rejects documents whose JSON encoding exceeds **64KB**.
-- `todo.storage.remove()` — clears this plugin's document via a `storageRemove`
-  intent.
+- `todo.storage.get()` / `put(document)` / `remove()` — read / replace / clear
+  the data document (`storagePut` / `storageRemove` intents).
+- `todo.storage.cacheGet()` / `cachePut(document)` / `cacheRemove()` — the same
+  operations on the cache document (`storageCachePut` / `storageCacheRemove`).
+  Cache counts as part of "data" in the Storage UI but can be cleared on its
+  own.
+- `todo.storage.info()` — a **clone** of caller-scoped management info: global
+  `totalLimitBytes` / `minQuotaBytes` / `defaultQuotaBytes` / `totalUsageBytes`
+  / `totalQuotaBytes`, plus this plugin's own row in `overview`.
+- `todo.storage.admin.overview()` / `setQuota(pluginId, bytes)` /
+  `clearCache(pluginId)` — privileged management surface; the host accepts
+  these intents **only** from `builtin.storage` (the Storage Module). Every
+  other caller is rejected host-side, never trusted by a JS check.
+
+**Quota model.** The 500 MB (`500 × 1024 × 1024` bytes) budget is shared by
+installed, non-built-in plugins and split equally by default. Built-ins are
+host functionality: they neither take a share nor appear in the Storage UI.
+A plugin's data + cache may not exceed its quota; changing a quota is rejected
+if the sum across all external plugins would exceed 500 MB. Sizes are shown
+with insignificant trailing zeros removed (`475.10 → 475.1`,
+`475.00 → 475`).
 
 Isolation is host-enforced: before each handler the runtime strips the global
-`pluginStorage` map from the snapshot and injects **only the calling plugin's**
-document as `__TODO_STORAGE__`; the caller id is stamped by the host when an
-intent is applied, so a plugin cannot forge `__pluginId` to write another
-plugin's slot. Documents survive reload, app-data import/export and plugin
-uninstall (reinstalling the same plugin recovers its data). Storage is local —
-it uses no network and is unaffected by the Network Module switch.
+`pluginStorage` / `pluginCache` maps and the management `storage` subtree from
+the snapshot, injecting **only the calling plugin's** documents as
+`__TODO_STORAGE__` / `__TODO_STORAGE_CACHE__` and a caller-scoped
+`__TODO_STORAGE_INFO__` (the full overview only for `builtin.storage`). The
+caller id is stamped by the host when an intent is applied, so a plugin cannot
+forge `__pluginId` to write another plugin's slot, quota or cache. Documents
+and quotas survive reload, app-data import/export and plugin uninstall. Storage
+is local — it uses no network and is unaffected by the Network Module switch.
 
 ### Native OAuth / deep-link (namespace `auth`)
 

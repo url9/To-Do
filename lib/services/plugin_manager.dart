@@ -20,7 +20,7 @@ class PluginManager {
   /// Folders under `assets/plugins/` that ship with the app. Each is a normal,
   /// self-contained plugin (package.json + JS) — only the loader differs, so
   /// built-ins exercise the exact same manifest/runtime path as installed ones.
-  static const builtinFolders = <String>['stats', 'quick-actions', 'network'];
+  static const builtinFolders = <String>['stats', 'quick-actions', 'network', 'storage'];
 
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
 

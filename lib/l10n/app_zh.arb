@@ -267,5 +267,49 @@
   "scheduleTitle": "日程",
   "scheduleEmpty": "还没有日程",
   "fieldRequired": "必填",
-  "formInvalid": "请检查表单"
+  "formInvalid": "请检查表单",
+  "storageTitle": "存储",
+  "storageSubtitle": "已安装插件共享的额度",
+  "storageUsedOf": "已用 {used} / {total} MB",
+  "@storageUsedOf": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "storageFree": "可用",
+  "storageSegmentHint": "每一段代表一个插件",
+  "storageSortBy": "排序方式",
+  "storageSortSize": "大小",
+  "storageSortLastUsed": "上次使用",
+  "storageLastUsed": "上次使用",
+  "storageNeverUsed": "从未使用",
+  "storageNoPlugins": "没有已安装的插件",
+  "storageNoPluginsHint": "安装插件后会为其分配 500MB 额度中的一份。",
+  "storageDetailTotal": "总计",
+  "storageDetailPlugin": "插件",
+  "storageDetailData": "数据",
+  "storageDetailCache": "缓存",
+  "storageClearCache": "清空缓存",
+  "storageCacheCleared": "缓存已清空",
+  "storageQuota": "配额",
+  "storageQuotaAdjust": "调整配额",
+  "storageQuotaHint": "平均份额为 {share} MB。所有插件的配额总和不能超过 500 MB。",
+  "@storageQuotaHint": {
+    "placeholders": {
+      "share": {
+        "type": "String"
+      }
+    }
+  },
+  "storageQuotaSaved": "配额已保存",
+  "storageQuotaRejected": "不能超过 500 MB 总额",
+  "storageTotalLimit": "总上限",
+  "storageDefaultQuota": "每插件默认",
+  "storagePluginDisabled": "已关闭",
+  "storageMB": "MB"
 }

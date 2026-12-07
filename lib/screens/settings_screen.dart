@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 import 'package:todo/l10n/app_localizations.dart';
+import 'package:todo/models/plugin.dart';
 import 'package:todo/providers/app_state.dart';
 import 'package:todo/services/http_service.dart';
 
@@ -22,6 +23,14 @@ class SettingsScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
           children: [
+            // Settings entries contributed by enabled plugins (e.g. the
+            // built-in Storage Module contributes "Storage"). Rendered first,
+            // at the very top of the page, and only while the owner is on.
+            for (final entry in state.enabledSettingsEntries) ...[
+              _PluginSettingsTile(state: state, record: entry.$1, entry: entry.$2),
+              const Divider(height: 1),
+              const SizedBox(height: 12),
+            ],
             _Section(title: l10n.appearance, children: [
               SegmentedButton<ThemeMode>(
                 segments: [
@@ -270,6 +279,45 @@ class _NetworkAllowListSectionState extends State<_NetworkAllowListSection> {
       ),
     ]);
   }
+}
+
+/// A Settings-page entry contributed by a plugin. Tapping it invokes the
+/// plugin handler through the public bridge (the Storage Module's handler
+/// calls `nav.openStorage()`); no direct host/plugin coupling here.
+class _PluginSettingsTile extends StatelessWidget {
+  const _PluginSettingsTile({
+    required this.state,
+    required this.record,
+    required this.entry,
+  });
+
+  final AppState state;
+  final PluginRecord record;
+  final PluginSettingsEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final title = entry.title.get(l10n.localeName);
+    final iconName = entry.icon;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: CircleAvatar(
+        backgroundColor: const Color(0xFF2E7D32),
+        child: Icon(_entryIcon(iconName), color: Colors.white, size: 20),
+      ),
+      title: Text(title, style: const TextStyle(fontSize: 16)),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => state.invokePlugin(record.manifest.id, entry.handler),
+    );
+  }
+
+  static IconData _entryIcon(String name) => switch (name) {
+        'storage' => Icons.tune,
+        'storage_alt' => Icons.storage,
+        'folder' => Icons.folder,
+        _ => Icons.tune,
+      };
 }
 
 class _Section extends StatelessWidget {

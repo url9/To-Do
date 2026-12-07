@@ -694,4 +694,90 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get formInvalid => 'Check the form';
+
+  @override
+  String get storageTitle => 'Storage';
+
+  @override
+  String get storageSubtitle => 'Budget shared by installed plugins';
+
+  @override
+  String storageUsedOf(String used, String total) {
+    return 'Used $used / $total MB';
+  }
+
+  @override
+  String get storageFree => 'Available';
+
+  @override
+  String get storageSegmentHint => 'Each segment is a plugin';
+
+  @override
+  String get storageSortBy => 'Sort by';
+
+  @override
+  String get storageSortSize => 'Size';
+
+  @override
+  String get storageSortLastUsed => 'Last used';
+
+  @override
+  String get storageLastUsed => 'Last used';
+
+  @override
+  String get storageNeverUsed => 'Never used';
+
+  @override
+  String get storageNoPlugins => 'No installed plugins';
+
+  @override
+  String get storageNoPluginsHint =>
+      'Install a plugin to allocate part of the 500MB budget.';
+
+  @override
+  String get storageDetailTotal => 'Total';
+
+  @override
+  String get storageDetailPlugin => 'Plugin';
+
+  @override
+  String get storageDetailData => 'Data';
+
+  @override
+  String get storageDetailCache => 'Cache';
+
+  @override
+  String get storageClearCache => 'Clear cache';
+
+  @override
+  String get storageCacheCleared => 'Cache cleared';
+
+  @override
+  String get storageQuota => 'Quota';
+
+  @override
+  String get storageQuotaAdjust => 'Adjust quota';
+
+  @override
+  String storageQuotaHint(String share) {
+    return 'Equal share is $share MB. The sum across all plugins cannot exceed 500 MB.';
+  }
+
+  @override
+  String get storageQuotaSaved => 'Quota saved';
+
+  @override
+  String get storageQuotaRejected => 'Cannot exceed 500 MB total';
+
+  @override
+  String get storageTotalLimit => 'Total limit';
+
+  @override
+  String get storageDefaultQuota => 'Default per plugin';
+
+  @override
+  String get storagePluginDisabled => 'Disabled';
+
+  @override
+  String get storageMB => 'MB';
 }

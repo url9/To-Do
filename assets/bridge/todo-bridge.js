@@ -13,7 +13,12 @@
  * gateway. API 3.1 adds the storage namespace: one isolated JSON document per
  * plugin, injected as __TODO_STORAGE__ and written through intents. API 3.2
  * makes contributions dynamic: plugins can replace their own quickActions /
- * homeCards / goals / tabs at runtime via plugins.setContributions().
+ * homeCards / goals / tabs / settingsEntries at runtime via
+ * plugins.setContributions(). API 3.3 adds cache documents, quota/usage info
+ * (storage.info) and a privileged storage.admin surface for the Storage Module:
+ * every capability the host uses to manage storage is exposed through the
+ * same public API, with the host stamping caller identity so no plugin can
+ * touch another plugin's data, quota or cache.
  */
 (function (global) {
   if (typeof global.__TODO_INTENTS__ === 'undefined') global.__TODO_INTENTS__ = [];
@@ -68,8 +73,9 @@
 
   var api = {
     // Host API version. 3.0 removed the flat surface; 3.1 adds per-plugin
-    // storage (non-breaking: new namespace + intents only).
-    version: '3.2.0',
+    // storage; 3.2 makes contributions dynamic; 3.3 adds cache docs, quota
+    // info and a privileged storage.admin surface (all non-breaking).
+    version: '3.3.0',
 
     // ---- Tasks ------------------------------------------------------------
     tasks: {
@@ -162,7 +168,10 @@
       openTask: function (id) { return intent('openTask', { taskId: id }); },
       openCompose: function (opts) { return intent('openCompose', opts || {}); },
       openSmartList: function (key) { return intent('openSmartList', { key: key }); },
-      clearList: function (taskId) { return intent('clearList', { taskId: taskId }); }
+      clearList: function (taskId) { return intent('clearList', { taskId: taskId }); },
+      // Opens the Storage Module management page. The host routes it to the
+      // Settings tab; available to any plugin through the public API.
+      openStorage: function () { return intent('openStorage', {}); }
     },
 
     // ---- Controlled network (gateway-backed, async) ----------------------
@@ -204,7 +213,7 @@
       consume: function (requestId) { return intent('consumeOAuth', { requestId: requestId }); }
     },
 
-    // ---- Per-plugin persistent storage (API 3.1) -------------------------
+    // ---- Per-plugin persistent storage (API 3.1+) ------------------------
     storage: {
       // The host injects ONLY this plugin's document as __TODO_STORAGE__ (a
       // plain object literal). Reads return a clone so a plugin cannot mutate
@@ -214,10 +223,46 @@
           ? __TODO_STORAGE__ : {};
         return clone(doc);
       },
-      // Whole-document replacement. The host enforces the size cap and stamps
+      // Whole-document replacement. The host enforces the quota and stamps
       // the caller identity; a plugin cannot write into another plugin's slot.
       put: function (document) { return intent('storagePut', { document: document || {} }); },
-      remove: function () { return intent('storageRemove', {}); }
+      remove: function () { return intent('storageRemove', {}); },
+
+      // Cache is a second isolated document per plugin. It counts as part of
+      // "data" in the management UI but can be cleared independently. Same
+      // caller isolation and quota accounting as the persistent document.
+      cacheGet: function () {
+        var doc = (typeof __TODO_STORAGE_CACHE__ === 'object' && __TODO_STORAGE_CACHE__)
+          ? __TODO_STORAGE_CACHE__ : {};
+        return clone(doc);
+      },
+      cachePut: function (document) { return intent('storageCachePut', { document: document || {} }); },
+      cacheRemove: function () { return intent('storageCacheRemove', {}); },
+
+      // Caller-scoped management info: global limits plus this plugin's own
+      // quota/usage. The overview row list is included only for the Storage
+      // Module (the host decides; see PluginRuntime).
+      info: function () {
+        var info = (typeof __TODO_STORAGE_INFO__ === 'object' && __TODO_STORAGE_INFO__)
+          ? __TODO_STORAGE_INFO__ : {};
+        return clone(info);
+      },
+
+      // Privileged surface. Every call is stamped by the host with the caller
+      // id; the host rejects anything not coming from the Storage Module.
+      admin: {
+        overview: function () {
+          var info = (typeof __TODO_STORAGE_INFO__ === 'object' && __TODO_STORAGE_INFO__)
+            ? __TODO_STORAGE_INFO__ : {};
+          return clone(info.overview || []);
+        },
+        setQuota: function (pluginId, bytes) {
+          return intent('storageSetQuota', { pluginId: pluginId, bytes: bytes });
+        },
+        clearCache: function (pluginId) {
+          return intent('storageClearCache', { pluginId: pluginId });
+        }
+      }
     }
   };
 

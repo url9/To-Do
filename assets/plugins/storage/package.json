@@ -1,0 +1,30 @@
+{
+  "name": "todo-storage",
+  "version": "1.0.0",
+  "description": "Built-in storage management module for the app.",
+  "main": "index.js",
+  "author": "To Do",
+  "todoPlugin": {
+    "id": "builtin.storage",
+    "builtin": true,
+    "defaultEnabled": true,
+    "displayName": {
+      "en": "Storage Module",
+      "zh": "存储模块"
+    },
+    "description": {
+      "en": "Manages the 500MB storage budget shared by installed plugins. Contributes the Storage entry at the top of Settings; can be turned off, cannot be uninstalled.",
+      "zh": "管理已安装插件共享的 500MB 存储额度。在设置页顶部贡献「存储」入口；可关闭，不可卸载。"
+    },
+    "contributes": {
+      "settingsEntries": [
+        {
+          "id": "storage",
+          "title": { "en": "Storage", "zh": "存储" },
+          "icon": "storage",
+          "handler": "openStorage"
+        }
+      ]
+    }
+  }
+}

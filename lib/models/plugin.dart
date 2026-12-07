@@ -179,6 +179,43 @@ class PluginAction {
       };
 }
 
+/// A list item a plugin contributes to the Settings page.
+///
+/// Settings entries are rendered at the top of the page, in plugin order, and
+/// are only present while the owning plugin is enabled. Tapping one invokes
+/// [handler] on the same plugin through the public bridge, so the plugin can
+/// navigate (e.g. `nav.openStorage()`) or change settings using only the
+/// documented API. This is the same contribution mechanism as quick actions
+/// and tabs — no private host channel.
+class PluginSettingsEntry {
+  const PluginSettingsEntry({
+    required this.id,
+    required this.title,
+    required this.icon,
+    required this.handler,
+  });
+
+  final String id;
+  final LocalizedText title;
+  final String icon;
+  final String handler;
+
+  factory PluginSettingsEntry.fromJson(Map<String, dynamic> json) =>
+      PluginSettingsEntry(
+        id: json['id'] as String? ?? '',
+        title: LocalizedText.fromJson(json['title']),
+        icon: json['icon'] as String? ?? 'storage',
+        handler: json['handler'] as String? ?? 'openStorage',
+      );
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'title': title.toJson(),
+        'icon': icon,
+        'handler': handler,
+      };
+}
+
 /// Parsed `todoPlugin` section of a standard npm package.json.
 class PluginManifest {
   const PluginManifest({
@@ -194,6 +231,7 @@ class PluginManifest {
     this.tabs = const <PluginTab>[],
     this.tabHandler,
     this.homeCards = const <PluginHomeCard>[],
+    this.settingsEntries = const <PluginSettingsEntry>[],
     this.defaultEnabled = false,
   });
 
@@ -212,6 +250,7 @@ class PluginManifest {
   /// board). When null the tab falls back to rendering manifest goals only.
   final String? tabHandler;
   final List<PluginHomeCard> homeCards;
+  final List<PluginSettingsEntry> settingsEntries;
 
   /// Whether a built-in starts enabled on first launch. Third-party plugins
   /// are always enabled on install; only built-ins use this initial policy.
@@ -248,6 +287,10 @@ class PluginManifest {
           .whereType<Map>()
           .map((e) => PluginHomeCard.fromJson(Map<String, dynamic>.from(e)))
           .toList(),
+      settingsEntries: (contributions['settingsEntries'] as List? ?? const <dynamic>[])
+          .whereType<Map>()
+          .map((e) => PluginSettingsEntry.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
       defaultEnabled: plugin['defaultEnabled'] as bool? ?? false,
     );
   }
@@ -270,6 +313,7 @@ class PluginManifest {
             if (tabHandler != null)
               'tab': <String, dynamic>{'handler': tabHandler},
             'homeCards': homeCards.map((c) => c.toJson()).toList(),
+            'settingsEntries': settingsEntries.map((s) => s.toJson()).toList(),
           },
         },
       };

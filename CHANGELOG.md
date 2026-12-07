@@ -5,6 +5,33 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.15.0] - 2026-12-07
+
+### Added (Bridge API 3.3.0, non-breaking)
+
+- **Storage Module built-in plugin.** Manages the 500 MB (`500 × 1024 × 1024`
+  bytes) storage budget shared by installed plugins. It contributes the
+  **Storage** entry at the top of Settings (via the new `settingsEntries`
+  contribution type) and a management page with per-plugin usage, a segmented
+  bar labelled by plugin name, size / last-used sorting, a detail view
+  (total / plugin / data / cache), cache clearing and per-plugin quota
+  adjustment. Sizes drop insignificant trailing zeros (`475.10 → 475.1`).
+- **Equal-share quotas.** The 500 MB ceiling is split evenly among installed
+  (non-built-in) plugins; built-ins are host functionality and neither take a
+  share nor appear in the management UI. The 64 KB per-plugin cap is replaced
+  by the configurable quota; data + cache share one quota and the aggregate
+  can never exceed 500 MB (over-limit changes are rejected host-side).
+- **Bridge API 3.3.0** (non-breaking additions): `storage.cacheGet/cachePut/
+  cacheRemove` (a second isolated cache document), `storage.info()` (caller-
+  scoped limits + own usage), and a privileged `storage.admin.overview/
+  setQuota/clearCache` surface available only to `builtin.storage`. Added
+  `nav.openStorage()` and the `settingsEntries` contribution type. Every
+  capability the host uses to manage storage is exposed through the same
+  public API; caller identity is host-stamped on all intents so no plugin can
+  touch another plugin's data, quota or cache.
+- Application version advances to 0.15.0; Bridge API advances 3.2.0 -> 3.3.0.
+- Built-in Storage Module version starts at 1.0.0.
+
 ## [0.14.0] - 2026-12-06
 
 ### Added (Bridge API 3.2.0, non-breaking)

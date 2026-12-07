@@ -86,7 +86,33 @@ class AppState extends ChangeNotifier {
   /// reinstall recovers the data (localStorage-like semantics). Only the host
   /// stamps the caller id on writes, so a plugin cannot touch another's slot.
   Map<String, Map<String, dynamic>> _pluginStorage = <String, Map<String, dynamic>>{};
-  static const int _pluginStorageLimit = 64 * 1024; // per-plugin document cap
+  static const int _pluginStorageLimit = 64 * 1024; // fallback cap for built-ins
+
+  /// The Storage Module (a built-in plugin) is the only plugin allowed to run
+  /// privileged storage-management intents (read every plugin's usage, change
+  /// another plugin's quota, clear another plugin's cache). The host stamps
+  /// the caller id on every intent, so the check here cannot be spoofed.
+  static const String storageModuleId = 'builtin.storage';
+
+  /// Hard ceiling shared by all *external* (user-installed, non-built-in)
+  /// plugins. Built-ins are host functionality and neither occupy a share of
+  /// this budget nor appear in the management UI.
+  static const int storageTotalLimitBytes = 500 * 1024 * 1024; // 500 MiB
+
+  /// Smallest quota the host will accept for a single external plugin.
+  static const int storageMinQuotaBytes = 1024; // 1 KiB
+
+  /// Per-plugin cache document, isolated exactly like [pluginStorage] and
+  /// counted as part of "data". Clearing a plugin's cache removes this doc.
+  Map<String, Map<String, dynamic>> _pluginCache = <String, Map<String, dynamic>>{};
+
+  /// Manual quota overrides keyed by plugin id. A plugin without an override
+  /// uses the equal-share default (total / number of external plugins).
+  Map<String, int> _pluginQuotaOverrides = <String, int>{};
+
+  /// Last-invocation timestamp (epoch milliseconds) per plugin id. Feeds the
+  /// "last used" sort in the Storage Module management UI.
+  Map<String, int> _pluginLastUsed = <String, int>{};
 
   /// Per-plugin runtime contribution overrides, keyed by plugin id. Each value
   /// is a partial contributions map (quickActions/homeCards/goals/tabs arrays);
@@ -228,6 +254,20 @@ class AppState extends ChangeNotifier {
         : record.manifest.tabs;
   }
 
+  List<PluginSettingsEntry> settingsEntriesFor(PluginRecord record) {
+    final override = _contributionOverride(record.manifest.id, 'settingsEntries');
+    return override != null
+        ? override.map(PluginSettingsEntry.fromJson).toList()
+        : record.manifest.settingsEntries;
+  }
+
+  /// All Settings-page entries contributed by enabled plugins.
+  List<(PluginRecord, PluginSettingsEntry)> get enabledSettingsEntries =>
+      <(PluginRecord, PluginSettingsEntry)>[
+        for (final record in enabledPlugins)
+          for (final entry in settingsEntriesFor(record)) (record, entry),
+      ];
+
   /// Contribution counts for the plugin screen — reflects live overrides, not
   /// just the static manifest, so the UI stays truthful after a plugin changes
   /// its contributions at runtime.
@@ -311,6 +351,9 @@ class AppState extends ChangeNotifier {
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
         _pluginStorage = _decodePluginMap(data['pluginStorage']);
+        _pluginCache = _decodePluginMap(data['pluginCache']);
+        _pluginQuotaOverrides = _decodeQuotaMap(data['pluginQuotaOverrides']);
+        _pluginLastUsed = _decodeLastUsed(data['pluginLastUsed']);
         _pluginContributions = _decodePluginMap(data['pluginContributions']);
         _themeMode = _decodeTheme(data['themeMode'] as String?);
         final language = data['language'] as String? ?? 'zh';
@@ -423,6 +466,7 @@ class AppState extends ChangeNotifier {
       'homeCards' => manifest.homeCards.map((e) => e.toJson()),
       'goals' => manifest.goals.map((e) => e.toJson()),
       'tabs' => manifest.tabs.map((e) => e.toJson()),
+      'settingsEntries' => manifest.settingsEntries.map((e) => e.toJson()),
       _ => const <Map<String, dynamic>>[],
     };
     return rows.toList();
@@ -439,6 +483,18 @@ class AppState extends ChangeNotifier {
         ),
       );
 
+  /// Parses { pluginId: intBytes } from persisted storage.
+  static Map<String, int> _decodeQuotaMap(dynamic raw) =>
+      (raw as Map? ?? const <String, dynamic>{}).map(
+        (key, value) => MapEntry('$key', (value as num?)?.toInt() ?? 0),
+      );
+
+  /// Parses { pluginId: epochMillis } from persisted storage.
+  static Map<String, int> _decodeLastUsed(dynamic raw) =>
+      (raw as Map? ?? const <String, dynamic>{}).map(
+        (key, value) => MapEntry('$key', (value as num?)?.toInt() ?? 0),
+      );
+
   ThemeMode _decodeTheme(String? value) => switch (value) {
         'light' => ThemeMode.light,
         'dark' => ThemeMode.dark,
@@ -452,6 +508,9 @@ class AppState extends ChangeNotifier {
       'sessions': _sessions,
       'sessionLog': _sessionLog,
       'pluginStorage': _pluginStorage,
+      'pluginCache': _pluginCache,
+      'pluginQuotaOverrides': _pluginQuotaOverrides,
+      'pluginLastUsed': _pluginLastUsed,
       'pluginContributions': _pluginContributions,
       'themeMode': switch (_themeMode) {
         ThemeMode.light => 'light',
@@ -892,6 +951,131 @@ class AppState extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
+  // Plugin storage quota / usage (Storage Module)
+  // ---------------------------------------------------------------------------
+
+  /// Human-readable size with insignificant trailing zeros removed, per the
+  /// storage convention: 475.10 -> 475.1, 475.01 -> 475.01, 475.00 -> 475.
+  /// Input is MiB as a double; the integer part is kept for whole numbers.
+  static String formatMiB(double mib) {
+    final fixed = mib.toStringAsFixed(2);
+    final trimmed = fixed.contains('.')
+        ? fixed.replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '')
+        : fixed;
+    return trimmed.isEmpty ? '0' : trimmed;
+  }
+
+  /// Non-built-in, installed plugins are the only ones that consume the 500MB
+  /// budget. Built-ins are treated as host functionality.
+  List<PluginRecord> get _quotaPlugins => _plugins.where((p) => !p.builtin).toList();
+
+  /// Equal-share default quota = total / number of external plugins. Returns
+  /// 0 when there are none, so no division-by-zero and no dangling budget.
+  int get defaultQuotaBytes {
+    final count = _quotaPlugins.length;
+    return count == 0 ? 0 : storageTotalLimitBytes ~/ count;
+  }
+
+  /// Effective quota for a plugin: its manual override, or the equal share.
+  int quotaFor(String pluginId) =>
+      _pluginQuotaOverrides[pluginId] ?? defaultQuotaBytes;
+
+  /// Encoded byte length of a plugin's data document.
+  int dataBytesFor(String pluginId) {
+    final doc = _pluginStorage[pluginId];
+    return doc == null ? 0 : utf8.encode(jsonEncode(doc)).length;
+  }
+
+  /// Encoded byte length of a plugin's cache document.
+  int cacheBytesFor(String pluginId) {
+    final doc = _pluginCache[pluginId];
+    return doc == null ? 0 : utf8.encode(jsonEncode(doc)).length;
+  }
+
+  /// Plugin source bytes (JS files shipped with the plugin). This is the
+  /// "plugin" portion of the detail breakdown; the app never writes to it.
+  int pluginBytesFor(PluginRecord record) {
+    var total = 0;
+    for (final value in record.files.values) {
+      total += utf8.encode(value).length;
+    }
+    return total;
+  }
+
+  /// Total mutable storage a plugin uses = data + cache (cache is part of data
+  /// in the detail view; clearing it reduces this number).
+  int usageBytesFor(String pluginId) => dataBytesFor(pluginId) + cacheBytesFor(pluginId);
+
+  /// Sum of every external plugin's usage, in bytes.
+  int get totalUsageBytes =>
+      _quotaPlugins.fold<int>(0, (sum, p) => sum + usageBytesFor(p.manifest.id));
+
+  /// Sum of every external plugin's effective quota. The invariant enforced
+  /// by [setPluginQuota] is that this never exceeds [storageTotalLimitBytes].
+  int get totalQuotaBytes =>
+      _quotaPlugins.fold<int>(0, (sum, p) => sum + quotaFor(p.manifest.id));
+
+  /// Snapshot of the management table consumed by the Storage Module UI and
+  /// by its privileged bridge calls. Built-ins are excluded entirely.
+  List<Map<String, dynamic>> storageOverview() {
+    final rows = _quotaPlugins.map((p) {
+      final id = p.manifest.id;
+      final pluginBytes = pluginBytesFor(p);
+      final data = dataBytesFor(id);
+      final cache = cacheBytesFor(id);
+      return <String, dynamic>{
+        'id': id,
+        'name': p.manifest.name.toJson(),
+        'version': p.manifest.version,
+        'enabled': p.enabled,
+        'quotaBytes': quotaFor(id),
+        'pluginBytes': pluginBytes,
+        'dataBytes': data + cache, // cache is accounted inside "data"
+        'cacheBytes': cache,
+        'totalBytes': pluginBytes + data + cache,
+        'lastUsedAt': _pluginLastUsed[id] ?? 0,
+      };
+    }).toList();
+    rows.sort((a, b) => (b['totalBytes'] as int).compareTo(a['totalBytes'] as int));
+    return rows;
+  }
+
+  /// Host-side quota change (called by the Storage Module UI). Only external
+  /// plugins can be tuned; the new sum across all external plugins must stay
+  /// within the 500MB ceiling and each share has a 1KiB floor.
+  Future<bool> setPluginQuota(String pluginId, int bytes) async {
+    final external = _quotaPlugins.any((p) => p.manifest.id == pluginId);
+    if (!external) return false;
+    if (bytes < storageMinQuotaBytes || bytes > storageTotalLimitBytes) return false;
+    final others = _quotaPlugins
+        .where((p) => p.manifest.id != pluginId)
+        .fold<int>(0, (sum, p) => sum + quotaFor(p.manifest.id));
+    if (others + bytes > storageTotalLimitBytes) return false;
+    _pluginQuotaOverrides = Map<String, int>.of(_pluginQuotaOverrides)
+      ..[pluginId] = bytes;
+    notifyListeners();
+    await persist();
+    return true;
+  }
+
+  /// Clears one plugin's cache document (cache is part of data in the UI).
+  Future<bool> clearPluginCache(String pluginId) async {
+    if (!_pluginCache.containsKey(pluginId)) return false;
+    _pluginCache = Map<String, Map<String, dynamic>>.of(_pluginCache)
+      ..remove(pluginId);
+    notifyListeners();
+    await persist();
+    return true;
+  }
+
+  /// Marks a plugin as used now. Called from [invokePlugin] for real handlers
+  /// (not the load-time `describe` handshake) to drive the "last used" sort.
+  void _touchPlugin(String pluginId) {
+    _pluginLastUsed = Map<String, int>.of(_pluginLastUsed)
+      ..[pluginId] = DateTime.now().millisecondsSinceEpoch;
+  }
+
+  // ---------------------------------------------------------------------------
   // Plugins
   // ---------------------------------------------------------------------------
 
@@ -966,6 +1150,9 @@ class AppState extends ChangeNotifier {
   ]) async {
     for (final record in _plugins) {
       if (record.manifest.id == pluginId && record.enabled) {
+        // The load-time describe() handshake is not a user action; real
+        // handler calls feed the "last used" sort in the Storage UI.
+        if (handler != 'describe') _touchPlugin(pluginId);
         return pluginRuntime.invoke(record, handler, payload);
       }
     }
@@ -997,6 +1184,9 @@ class AppState extends ChangeNotifier {
     // the imported documents with the current in-memory (empty) store. Runtime
     // contribution overrides travel with the data for the same reason.
     _pluginStorage = _decodePluginMap(data['pluginStorage']);
+    _pluginCache = _decodePluginMap(data['pluginCache']);
+    _pluginQuotaOverrides = _decodeQuotaMap(data['pluginQuotaOverrides']);
+    _pluginLastUsed = _decodeLastUsed(data['pluginLastUsed']);
     _pluginContributions = _decodePluginMap(data['pluginContributions']);
     await persist();
     notifyListeners();
@@ -1097,6 +1287,21 @@ class AppState extends ChangeNotifier {
           for (final entry in _pluginStorage.entries)
             entry.key: Map<String, dynamic>.from(entry.value),
         },
+        'pluginCache': <String, dynamic>{
+          for (final entry in _pluginCache.entries)
+            entry.key: Map<String, dynamic>.from(entry.value),
+        },
+        // Storage Module management snapshot (read-only through the bridge).
+        // PluginRuntime strips the full map and injects only limits + the
+        // caller-scoped overview (privileged callers see every plugin).
+        'storage': <String, dynamic>{
+          'totalLimitBytes': storageTotalLimitBytes,
+          'minQuotaBytes': storageMinQuotaBytes,
+          'defaultQuotaBytes': defaultQuotaBytes,
+          'totalUsageBytes': totalUsageBytes,
+          'totalQuotaBytes': totalQuotaBytes,
+          'overview': storageOverview(),
+        },
       };
 
   /// Executes a plugin intent against the real state.
@@ -1106,8 +1311,12 @@ class AppState extends ChangeNotifier {
   /// ignored so one bad plugin can never corrupt state or crash the host.
   /// Returns true when a known operation was applied.
   Future<bool> applyIntent(String op, Map<String, dynamic> args) async {
-    if (op == 'storagePut' || op == 'storageRemove') {
+    if (op == 'storagePut' || op == 'storageRemove' ||
+        op == 'storageCachePut' || op == 'storageCacheRemove') {
       return _applyStorageIntent(op, args);
+    }
+    if (op == 'storageSetQuota' || op == 'storageClearCache') {
+      return _applyStorageAdminIntent(op, args);
     }
     if (op == 'setContributions') {
       return _applyContributionsIntent(args);
@@ -1133,6 +1342,7 @@ class AppState extends ChangeNotifier {
         op == 'openList' ||
         op == 'openTask' ||
         op == 'openCompose' ||
+        op == 'openStorage' ||
         op == 'clearList') {
       return _applyCapabilityIntent(op, args);
     }
@@ -1141,19 +1351,44 @@ class AppState extends ChangeNotifier {
 
   /// Per-plugin storage writes. The caller id is stamped by PluginRuntime
   /// (host-owned, never plugin-supplied), so a handler cannot write into
-  /// another plugin's document. A document is an entire JSON object; the
-  /// 64KB cap is enforced on its encoded size before persisting.
+  /// another plugin's document. A document is an entire JSON object.
+  ///
+  /// External plugins are capped by their quota (data + cache combined); the
+  /// built-ins are host functionality and keep the legacy 64KB fallback cap.
   Future<bool> _applyStorageIntent(String op, Map<String, dynamic> args) async {
     final pluginId = args['__pluginId'] as String?;
     if (pluginId == null || pluginId.isEmpty) return false;
+
+    final record = _plugins.where((p) => p.manifest.id == pluginId).cast<PluginRecord?>().firstWhere(
+          (p) => p != null,
+          orElse: () => null,
+        );
+    final isExternal = record != null && !record.builtin;
+    final cap = isExternal ? quotaFor(pluginId) : _pluginStorageLimit;
+
+    int bytesOf(Map<String, dynamic> doc) => utf8.encode(jsonEncode(doc)).length;
+
     switch (op) {
       case 'storagePut':
         final document = args['document'] is Map
             ? Map<String, dynamic>.from(args['document'] as Map)
             : null;
         if (document == null) return false;
-        if (jsonEncode(document).length > _pluginStorageLimit) return false;
+        if (bytesOf(document) > cap) return false;
+        if (isExternal && bytesOf(document) + cacheBytesFor(pluginId) > cap) return false;
         _pluginStorage = Map<String, Map<String, dynamic>>.of(_pluginStorage)
+          ..[pluginId] = document;
+        notifyListeners();
+        await persist();
+        return true;
+      case 'storageCachePut':
+        final document = args['document'] is Map
+            ? Map<String, dynamic>.from(args['document'] as Map)
+            : null;
+        if (document == null) return false;
+        if (bytesOf(document) > cap) return false;
+        if (isExternal && bytesOf(document) + dataBytesFor(pluginId) > cap) return false;
+        _pluginCache = Map<String, Map<String, dynamic>>.of(_pluginCache)
           ..[pluginId] = document;
         notifyListeners();
         await persist();
@@ -1165,6 +1400,33 @@ class AppState extends ChangeNotifier {
         notifyListeners();
         await persist();
         return true;
+      case 'storageCacheRemove':
+        if (!_pluginCache.containsKey(pluginId)) return false;
+        _pluginCache = Map<String, Map<String, dynamic>>.of(_pluginCache)
+          ..remove(pluginId);
+        notifyListeners();
+        await persist();
+        return true;
+    }
+    return false;
+  }
+
+  /// Privileged storage-management intents. Only [storageModuleId] may run
+  /// these; the caller id is host-stamped in PluginRuntime, so a plugin cannot
+  /// forge its way into another plugin's quota or cache. All mutations are
+  /// re-checked against the same invariants as the host-side UI methods.
+  Future<bool> _applyStorageAdminIntent(String op, Map<String, dynamic> args) async {
+    final pluginId = args['__pluginId'] as String?;
+    if (pluginId != storageModuleId) return false;
+    final target = args['pluginId'] as String?;
+    if (target == null || target.isEmpty) return false;
+    switch (op) {
+      case 'storageSetQuota':
+        final bytes = (args['bytes'] as num?)?.toInt();
+        if (bytes == null) return false;
+        return setPluginQuota(target, bytes);
+      case 'storageClearCache':
+        return clearPluginCache(target);
     }
     return false;
   }
@@ -1176,7 +1438,7 @@ class AppState extends ChangeNotifier {
   /// type. The partial map is stored as-is and persisted, so overrides survive
   /// reloads; the host keeps them across uninstall for reinstall symmetry.
   static const List<String> _contributionKeys = <String>[
-    'quickActions', 'homeCards', 'goals', 'tabs',
+    'quickActions', 'homeCards', 'goals', 'tabs', 'settingsEntries',
   ];
   static const int _contributionsLimit = 64 * 1024;
 
@@ -1315,6 +1577,9 @@ class AppState extends ChangeNotifier {
         final listId = args['listId'] as String? ?? unassignedListId;
         final preset = args['preset'] as String? ?? '';
         requestNavigation(NavTarget('compose', '$listId|$preset'));
+        return true;
+      case 'openStorage':
+        requestNavigation(const NavTarget('storage', ''));
         return true;
       case 'clearList':
         final taskId = args['taskId'] as String?;

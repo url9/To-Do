@@ -48,11 +48,19 @@ void main() {
           storageGet: typeof TodoBridge.storage.get,
           storagePut: typeof TodoBridge.storage.put,
           storageRemove: typeof TodoBridge.storage.remove,
+          storageCacheGet: typeof TodoBridge.storage.cacheGet,
+          storageCachePut: typeof TodoBridge.storage.cachePut,
+          storageCacheRemove: typeof TodoBridge.storage.cacheRemove,
+          storageInfo: typeof TodoBridge.storage.info,
+          storageAdminOverview: typeof TodoBridge.storage.admin.overview,
+          storageAdminSetQuota: typeof TodoBridge.storage.admin.setQuota,
+          storageAdminClearCache: typeof TodoBridge.storage.admin.clearCache,
+          navOpenStorage: typeof TodoBridge.nav.openStorage,
           setContributions: typeof TodoBridge.plugins.setContributions
         }));
       ''');
       final value = jsonDecode(out) as Map<String, dynamic>;
-      expect(value['version'], '3.2.0');
+      expect(value['version'], '3.3.0');
       expect(value['flat'], 'undefined', reason: 'flat API must be gone in v3');
       expect(value['tasksAll'], 'function');
       expect(value['netFetch'], 'function');
@@ -63,6 +71,14 @@ void main() {
       expect(value['storageGet'], 'function');
       expect(value['storagePut'], 'function');
       expect(value['storageRemove'], 'function');
+      expect(value['storageCacheGet'], 'function');
+      expect(value['storageCachePut'], 'function');
+      expect(value['storageCacheRemove'], 'function');
+      expect(value['storageInfo'], 'function');
+      expect(value['storageAdminOverview'], 'function');
+      expect(value['storageAdminSetQuota'], 'function');
+      expect(value['storageAdminClearCache'], 'function');
+      expect(value['navOpenStorage'], 'function');
       expect(value['setContributions'], 'function');
     });
 

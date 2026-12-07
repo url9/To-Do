@@ -44,6 +44,10 @@ void main() {
   });
 
   testWidgets('enabling Network Module reveals the allow-list editor', (tester) async {
+    // The Storage Module contributes a Settings entry above this section, so
+    // use a tall viewport to keep the allow-list within the visible viewport.
+    await tester.binding.setSurfaceSize(const Size(1000, 3000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(pumpApp());
     await tester.pumpAndSettle();
 

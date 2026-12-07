@@ -37,8 +37,13 @@ void main() {
       namespaces.forEach((ns, members) {
         expect(bridge, contains('$ns: {'), reason: 'bridge missing namespace: $ns');
         for (final member in members) {
-          expect(bridge, contains('$member: function'),
-              reason: 'bridge namespace $ns missing member: $member');
+          // `admin` is a nested namespace object; all other members are
+          // functions. Accept both declaration forms.
+          expect(
+            bridge.contains('$member: function') || bridge.contains('$member: {'),
+            isTrue,
+            reason: 'bridge namespace $ns missing member: $member',
+          );
         }
       });
     });

@@ -93,6 +93,17 @@ class PluginRuntime {
   JavascriptRuntime get _runtime => _jsRuntime ??= (_runtimeFactory?.call() ??
       getJavascriptRuntime(xhr: false));
 
+  /// Serializes handler execution on the single shared runtime.
+  ///
+  /// Every invoke() evaluates the bridge, shim and plugin source into the ONE
+  /// global JS context and then waits for async work via [_driveAsync]. Without
+  /// a lock, two overlapping invokes (e.g. two home cards or a card plus a
+  /// describe() refresh) interleave: plugin B's evaluate overwrites the shared
+  /// `__TODO_ASYNC_STATE__` / `__TODO_INTENTS__` / `__TODO_PLUGIN_ID__` that
+  /// plugin A is still reading, so both callers end up with the LAST plugin's
+  /// result. Running one handler at a time keeps that global state coherent.
+  Future<void> _invokeTail = Future<void>.value();
+
   Future<String> _source(PluginRecord record) async {
     final main = record.manifest.main;
     final source = record.files[main] ?? record.files['index.js'];
@@ -102,7 +113,25 @@ class PluginRuntime {
 
   /// Calls [handler] on a plugin, drives any async work to completion, applies
   /// host intents, and returns the handler result with intent outcomes.
+  ///
+  /// Invocations are serialized: the shared JS runtime must finish one handler
+  /// before the next starts, otherwise their global sandbox state collides.
   Future<PluginInvokeResult> invoke(
+    PluginRecord record,
+    String handler, [
+    Map<String, dynamic> payload = const <String, dynamic>{},
+  ]) {
+    final previous = _invokeTail;
+    final completer = Completer<void>();
+    _invokeTail = completer.future;
+    return previous.then((_) => _invoke(record, handler, payload)).whenComplete(() {
+      if (!completer.isCompleted) completer.complete();
+    });
+  }
+
+  /// Actual handler execution. Only called through [invoke]'s serialization
+  /// queue so the single shared runtime is never used by two handlers at once.
+  Future<PluginInvokeResult> _invoke(
     PluginRecord record,
     String handler, [
     Map<String, dynamic> payload = const <String, dynamic>{},
@@ -122,14 +151,51 @@ class PluginRuntime {
       final storageDoc = allStorage is Map && allStorage[pluginId] is Map
           ? Map<String, dynamic>.from(allStorage[pluginId] as Map)
           : <String, dynamic>{};
+      // Storage management info is caller-scoped: every plugin may read the
+      // global limits and its own quota/usage, but only the Storage Module can
+      // see the full overview of all plugins. Strip the raw subtree so nothing
+      // leaks through snapshot() and inject a per-caller view instead.
+      final rawStorage = snapshot['storage'];
+      final storageInfo = <String, dynamic>{};
+      if (rawStorage is Map) {
+        for (final key in <String>[
+          'totalLimitBytes', 'minQuotaBytes', 'defaultQuotaBytes',
+          'totalUsageBytes', 'totalQuotaBytes',
+        ]) {
+          if (rawStorage.containsKey(key)) storageInfo[key] = rawStorage[key];
+        }
+        final overview = rawStorage['overview'];
+        if (overview is List) {
+          if (pluginId == 'builtin.storage') {
+            storageInfo['overview'] = overview;
+          } else {
+            final own = overview
+                .whereType<Map>()
+                .where((row) => row['id'] == pluginId)
+                .toList();
+            storageInfo['overview'] = own;
+          }
+        }
+      }
+      // Cache document is isolated exactly like storage: strip the full map
+      // (already excluded from the shared snapshot here) and inject only the
+      // caller's own cache doc as __TODO_STORAGE_CACHE__.
+      final allCache = snapshot['pluginCache'];
+      final cacheDoc = allCache is Map && allCache[pluginId] is Map
+          ? Map<String, dynamic>.from(allCache[pluginId] as Map)
+          : <String, dynamic>{};
       final sandboxSnapshot = Map<String, dynamic>.from(snapshot)
-        ..remove('pluginStorage');
+        ..remove('pluginStorage')
+        ..remove('pluginCache')
+        ..remove('storage');
 
       final snapshotLiteral = jsonEncode(jsonEncode(sandboxSnapshot));
-      // Single-encoded on purpose: storage.get() expects a plain object
-      // literal (typeof === 'object'), unlike the double-encoded snapshot that
-      // the bridge JSON.parse()s once.
+      // Single-encoded on purpose: storage.get()/cacheGet() expect a plain
+      // object literal (typeof === 'object'), unlike the double-encoded
+      // snapshot that the bridge JSON.parse()s once.
       final storageLiteral = jsonEncode(storageDoc);
+      final cacheLiteral = jsonEncode(cacheDoc);
+      final storageInfoLiteral = jsonEncode(storageInfo);
       final pluginIdLiteral = jsonEncode(pluginId);
       final payloadLiteral = jsonEncode(jsonEncode(payload));
 
@@ -137,7 +203,12 @@ class PluginRuntime {
 var __TODO_SNAPSHOT__ = $snapshotLiteral;
 var __TODO_PLUGIN_ID__ = $pluginIdLiteral;
 var __TODO_STORAGE__ = $storageLiteral;
+var __TODO_STORAGE_CACHE__ = $cacheLiteral;
+var __TODO_STORAGE_INFO__ = $storageInfoLiteral;
 var __TODO_INTENTS__ = [];
+// Fresh async state each invoke: a failed handler must never inherit the
+// previous plugin's result. The shim's guarded initializer sees this defined.
+var __TODO_ASYNC_STATE__ = { done: false, value: null, error: null };
 $bridge
 $shim
 $source

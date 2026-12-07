@@ -291,5 +291,49 @@
   "scheduleTitle": "Schedule",
   "scheduleEmpty": "No upcoming events",
   "fieldRequired": "Required",
-  "formInvalid": "Check the form"
+  "formInvalid": "Check the form",
+  "storageTitle": "Storage",
+  "storageSubtitle": "Budget shared by installed plugins",
+  "storageUsedOf": "Used {used} / {total} MB",
+  "@storageUsedOf": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "storageFree": "Available",
+  "storageSegmentHint": "Each segment is a plugin",
+  "storageSortBy": "Sort by",
+  "storageSortSize": "Size",
+  "storageSortLastUsed": "Last used",
+  "storageLastUsed": "Last used",
+  "storageNeverUsed": "Never used",
+  "storageNoPlugins": "No installed plugins",
+  "storageNoPluginsHint": "Install a plugin to allocate part of the 500MB budget.",
+  "storageDetailTotal": "Total",
+  "storageDetailPlugin": "Plugin",
+  "storageDetailData": "Data",
+  "storageDetailCache": "Cache",
+  "storageClearCache": "Clear cache",
+  "storageCacheCleared": "Cache cleared",
+  "storageQuota": "Quota",
+  "storageQuotaAdjust": "Adjust quota",
+  "storageQuotaHint": "Equal share is {share} MB. The sum across all plugins cannot exceed 500 MB.",
+  "@storageQuotaHint": {
+    "placeholders": {
+      "share": {
+        "type": "String"
+      }
+    }
+  },
+  "storageQuotaSaved": "Quota saved",
+  "storageQuotaRejected": "Cannot exceed 500 MB total",
+  "storageTotalLimit": "Total limit",
+  "storageDefaultQuota": "Default per plugin",
+  "storagePluginDisabled": "Disabled",
+  "storageMB": "MB"
 }
