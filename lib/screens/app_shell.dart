@@ -25,6 +25,7 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   int _index = 0;
   StreamSubscription<NavTarget>? _navSub;
+  StreamSubscription<PluginNotification>? _notifySub;
 
   @override
   void initState() {
@@ -32,12 +33,35 @@ class _AppShellState extends State<AppShell> {
     // Navigation requests (from plugins or the home screen) are handled at the
     // shell so any tab can push a task page onto the home navigator.
     _navSub = context.read<AppState>().navRequests.listen(_onNavTarget);
+    // Plugin notifications (API 3.4) are presented non-modally here.
+    _notifySub = context.read<AppState>().notifications.listen(_onPluginNotification);
   }
 
   @override
   void dispose() {
     _navSub?.cancel();
+    _notifySub?.cancel();
     super.dispose();
+  }
+
+  void _onPluginNotification(PluginNotification notification) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    if (notification.clear) {
+      messenger.hideCurrentSnackBar();
+      return;
+    }
+    final progress = notification.progress;
+    final suffix = progress == null
+        ? ''
+        : ' (${progress['done'] ?? 0}/${progress['total'] ?? 0})';
+    final text = notification.title.isEmpty
+        ? '${notification.body}$suffix'
+        : '${notification.title}: ${notification.body}$suffix';
+    messenger.showSnackBar(SnackBar(
+      content: Text(text),
+      duration: const Duration(seconds: 4),
+    ));
   }
 
   void _onNavTarget(NavTarget target) {

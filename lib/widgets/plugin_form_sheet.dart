@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 import 'package:todo/l10n/app_localizations.dart';
+import 'package:todo/providers/app_state.dart';
 import 'package:todo/widgets/plugin_icons.dart';
 
 /// A host-rendered form driven entirely by a plugin-supplied definition.
@@ -11,15 +13,21 @@ import 'package:todo/widgets/plugin_icons.dart';
 ///
 /// Supported types: text, textarea, number, time ("HH:MM"), date
 /// ("YYYY-MM-DD"), enum (ChoiceChips over value/label options), weekday
-/// (chips 1..7, 1 = Monday) and icon (a fixed host icon grid).
+/// (chips 1..7, 1 = Monday), icon (a fixed host icon grid) and secret (a
+/// password field whose value is written straight to the platform keystore
+/// and never returned to the plugin).
 ///
 /// The sheet never interprets field semantics — it only collects values keyed
 /// by field id and hands them back to the plugin's save handler. That keeps the
 /// host generic: category names, goals and habits live in the plugin, not here.
 class PluginFormSheet extends StatefulWidget {
-  const PluginFormSheet({super.key, required this.definition});
+  const PluginFormSheet({super.key, required this.definition, this.pluginId = ''});
 
   final Map<String, dynamic> definition;
+
+  /// Owning plugin id, used to scope `secret` fields to the right keystore
+  /// namespace. Empty means the form may not write secrets (they are dropped).
+  final String pluginId;
 
   @override
   State<PluginFormSheet> createState() => _PluginFormSheetState();
@@ -53,6 +61,8 @@ class _PluginFormSheetState extends State<PluginFormSheet> {
             .where((n) => n >= 1 && n <= 7)
             .toList(),
         'number' => raw is num ? raw : (raw is String ? num.tryParse(raw) : null),
+        // Secrets are never prefilled or echoed back from the plugin.
+        'secret' => '',
         _ => raw,
       };
 
@@ -67,10 +77,33 @@ class _PluginFormSheetState extends State<PluginFormSheet> {
     return false;
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     setState(() => _submitted = true);
     if (_fields.any(_isMissing)) return;
-    Navigator.pop(context, Map<String, dynamic>.from(_values));
+
+    final result = <String, dynamic>{};
+    AppState? state;
+    if (widget.pluginId.isNotEmpty) {
+      state = context.read<AppState>();
+    }
+    for (final field in _fields) {
+      final id = field['id'] as String?;
+      if (id == null) continue;
+      final type = field['type'] as String?;
+      final value = _values[id];
+      if (type == 'secret') {
+        final text = value is String ? value.trim() : '';
+        // Write straight to the keystore; drop the plaintext from the values
+        // handed to the plugin so it can never reach storage or export.
+        if (text.isNotEmpty && state != null) {
+          await state.setPluginSecret(widget.pluginId, id, text);
+        }
+        continue;
+      }
+      result[id] = value;
+    }
+    if (!mounted) return;
+    Navigator.pop(context, result);
   }
 
   @override
@@ -216,6 +249,21 @@ class _Field extends StatelessWidget {
           value: value is List ? List<int>.from(value.cast<int>()) : const <int>[],
           onChanged: onChanged),
       'icon' => _IconField(value: value as String?, onChanged: onChanged),
+      // Password-style input. The value is written to the keystore and never
+      // returned in the submitted values (see _submit).
+      'secret' => TextFormField(
+          key: ValueKey(id),
+          initialValue: '',
+          obscureText: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: InputDecoration(
+            labelText: _label + (field['required'] == true ? ' *' : ''),
+            border: const OutlineInputBorder(),
+            prefixIcon: const Icon(Icons.lock_outline, size: 18),
+          ),
+          onChanged: onChanged,
+        ),
       _ => TextFormField(
           key: ValueKey(id),
           initialValue: value as String? ?? '',

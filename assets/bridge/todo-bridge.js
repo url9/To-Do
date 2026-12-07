@@ -18,7 +18,12 @@
  * (storage.info) and a privileged storage.admin surface for the Storage Module:
  * every capability the host uses to manage storage is exposed through the
  * same public API, with the host stamping caller identity so no plugin can
- * touch another plugin's data, quota or cache.
+ * touch another plugin's data, quota or cache. API 3.4 adds host capabilities
+ * for real integrations (all additive): write-only `secrets` with declarative
+ * `remotes` (credentials never reach JS), `crypto` (SHA-1 / HMAC-SHA1),
+ * `net.fetch` binary bodies / response headers / per-request timeouts,
+ * `fs` file handles (bytes stay on the host), `job` background step chains,
+ * `notify` host notifications, and a `cache` alias for the second document.
  */
 (function (global) {
   if (typeof global.__TODO_INTENTS__ === 'undefined') global.__TODO_INTENTS__ = [];
@@ -51,6 +56,25 @@
     return rows.filter(function (row) { return !!predicate(row); });
   }
 
+  // Per-caller host state injected as plain objects/arrays by PluginRuntime.
+  // The host strips every other plugin's data before injection, so these
+  // helpers only ever see the calling plugin's own jobs/files/secret names.
+  function ownJobs() {
+    return (typeof __TODO_JOBS__ === 'object' && __TODO_JOBS__) ? __TODO_JOBS__ : {};
+  }
+  function ownFiles() {
+    return (typeof __TODO_FILES__ === 'object' && __TODO_FILES__ instanceof Array) ? __TODO_FILES__ : [];
+  }
+  function ownSecretNames() {
+    return (typeof __TODO_SECRETS__ === 'object' && __TODO_SECRETS__ instanceof Array) ? __TODO_SECRETS__ : [];
+  }
+  function callHost(method, args) {
+    if (typeof __todoCall !== 'function') {
+      return Promise.reject(new Error('host call unavailable'));
+    }
+    return __todoCall(method, args || {});
+  }
+
   function intent(op, args) {
     var payload = args || {};
     global.__TODO_INTENTS__.push({ op: op, args: payload });
@@ -74,8 +98,10 @@
   var api = {
     // Host API version. 3.0 removed the flat surface; 3.1 adds per-plugin
     // storage; 3.2 makes contributions dynamic; 3.3 adds cache docs, quota
-    // info and a privileged storage.admin surface (all non-breaking).
-    version: '3.3.0',
+    // info and a privileged storage.admin surface; 3.4 adds secrets/remotes,
+    // crypto, binary net, fs handles, jobs, notifications and cache (all
+    // non-breaking).
+    version: '3.4.0',
 
     // ---- Tasks ------------------------------------------------------------
     tasks: {
@@ -180,6 +206,21 @@
       fetch: function (url, opts) { return netFetch(url, opts); },
       // Promise<Response[]> — parallel, all through the same gateway
       batch: function (requests) { return netBatch(requests); },
+      // Promise<Response> — call a remote declared in package.json
+      // (todoPlugin.remotes). The host builds the URL from the declared origin,
+      // injects the declared static headers and any header whose value is a
+      // stored secret, and rejects any path that escapes the origin. The secret
+      // values are read on the host from the keystore; JavaScript never sees
+      // them.
+      remote: function (remoteId, path, body, opts) {
+        var args = Object.assign({ remoteId: remoteId, path: path, body: body }, opts || {});
+        if (typeof __todoCall !== 'function') {
+          return Promise.reject(new Error('remote calls unavailable'));
+        }
+        return __todoCall('remote.request', args).then(function (payload) {
+          return __todoResponse(payload);
+        });
+      },
       // AsyncIterable<string> — chunked/SSE stream through the gateway
       stream: function (url, opts) {
         if (typeof __todoStream === 'function') return __todoStream(url, opts);
@@ -263,6 +304,86 @@
           return intent('storageClearCache', { pluginId: pluginId });
         }
       }
+    },
+
+    // ---- Cache alias (second storage document) --------------------------
+    cache: {
+      get: function () { return api.storage.cacheGet(); },
+      put: function (document) { return intent('storageCachePut', { document: document || {} }); },
+      remove: function () { return intent('storageCacheRemove', {}); }
+    },
+
+    // ---- Secrets (write-only, keystore-backed) ---------------------------
+    // The host stores values in the platform keystore and never sends them
+    // back. list()/has() expose names only. Declare a `remotes` entry in
+    // package.json to have the host attach a secret as a request header
+    // without the value ever entering JavaScript.
+    secrets: {
+      set: function (name, value) {
+        return intent('secretsSet', { name: String(name), value: String(value) });
+      },
+      remove: function (name) { return intent('secretsRemove', { name: String(name) }); },
+      list: function () {
+        return ownSecretNames().map(function (n) { return { key: n, set: true }; });
+      },
+      has: function (name) {
+        var names = ownSecretNames();
+        for (var i = 0; i < names.length; i++) if (names[i] === name) return true;
+        return false;
+      }
+    },
+
+    // ---- Crypto (pure JS; strings in/out) --------------------------------
+    // Only what a COS signature needs: SHA-1 and HMAC-SHA1 over strings.
+    crypto: {
+      hmac: function (algo, key, data, opts) {
+        if (typeof __todoHmac !== 'function') throw new Error('crypto unavailable');
+        return __todoHmac(algo, key, data, opts || {});
+      },
+      digest: function (algo, data, opts) {
+        if (typeof __todoDigest !== 'function') throw new Error('crypto unavailable');
+        return __todoDigest(algo, data, opts || {});
+      }
+    },
+
+    // ---- File handles (bytes stay on the host) --------------------------
+    // fs.pick returns handles; fs.info is a synchronous read of the injected
+    // handle list; read/temp/remove are async host calls. A plugin only ever
+    // holds opaque ids, never paths or bytes in the JS heap.
+    fs: {
+      pick: function (opts) { return callHost('fs.pick', opts || {}); },
+      info: function (id) {
+        var files = ownFiles();
+        for (var i = 0; i < files.length; i++) {
+          if (files[i] && files[i].id === id) return clone(files[i]);
+        }
+        return null;
+      },
+      read: function (id, opts) {
+        return callHost('fs.read', Object.assign({ id: id }, opts || {}));
+      },
+      temp: function (opts) { return callHost('fs.temp', opts || {}); },
+      remove: function (id) { return callHost('fs.remove', { id: id }); }
+    },
+
+    // ---- Background jobs -------------------------------------------------
+    // A step chain runs on the host after the handler returns, so uploads and
+    // batch imports never hit the 30s handler budget. State is mirrored into
+    // the snapshot and readable with status()/list() on a later invocation.
+    job: {
+      start: function (spec) { return callHost('job.start', spec || {}); },
+      status: function (id) {
+        var jobs = ownJobs();
+        return clone(jobs[id] || null);
+      },
+      list: function () { return clone(ownJobs()); },
+      cancel: function (id) { return intent('jobCancel', { id: id }); }
+    },
+
+    // ---- Host notifications ---------------------------------------------
+    notify: {
+      show: function (spec) { return intent('notifyShow', spec || {}); },
+      clear: function (id) { return intent('notifyClear', { id: id }); }
     }
   };
 

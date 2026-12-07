@@ -43,22 +43,38 @@ class HttpResult {
     required this.requestId,
     required this.ok,
     this.status,
+    this.statusText,
     this.body,
+    this.bodyBase64,
+    this.headers,
     this.error,
+    this.truncated = false,
   });
 
   final String requestId;
   final bool ok;
   final int? status;
+  final String? statusText;
   final String? body;
+
+  /// Base64 of the raw response bytes. Populated when the caller asked for a
+  /// binary response; null for plain text responses (kept out of the snapshot
+  /// when unused so text responses stay small).
+  final String? bodyBase64;
+  final Map<String, String>? headers;
   final String? error;
+  final bool truncated;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'requestId': requestId,
         'ok': ok,
         if (status != null) 'status': status,
+        if (statusText != null) 'statusText': statusText,
         if (body != null) 'body': body,
+        if (bodyBase64 != null) 'bodyBase64': bodyBase64,
+        if (headers != null && headers!.isNotEmpty) 'headers': headers,
         if (error != null) 'error': error,
+        if (truncated) 'truncated': true,
       };
 }
 
@@ -70,24 +86,43 @@ class HttpRequest {
     required this.method,
     required this.headers,
     this.body,
+    this.bodyBytes,
     required this.timeout,
+    this.followRedirects = true,
   });
 
   final String requestId;
   final Uri uri;
   final String method;
   final Map<String, String> headers;
+
+  /// Text body (UTF-8). Mutually exclusive with [bodyBytes].
   final String? body;
+
+  /// Raw body bytes for binary uploads (base64 decoded or a file handle read
+  /// by the host). Takes precedence over [body] when non-null.
+  final List<int>? bodyBytes;
   final Duration timeout;
+  final bool followRedirects;
 }
 
 /// Raw transport response.
 class HttpResponse {
-  const HttpResponse({required this.status, required this.body, this.headers = const <String, String>{}});
+  const HttpResponse({
+    required this.status,
+    required this.body,
+    this.bodyBytes,
+    this.headers = const <String, String>{},
+    this.statusText = '',
+  });
 
   final int status;
+
+  /// Best-effort UTF-8 decode of the body. Binary consumers use [bodyBytes].
   final String body;
+  final List<int>? bodyBytes;
   final Map<String, String> headers;
+  final String statusText;
 }
 
 /// Platform boundary for actually sending bytes. Split out so the gateway can
@@ -124,11 +159,29 @@ class IoHttpTransport implements HttpTransport {
       final out = await client
           .openUrl(request.method.toUpperCase(), request.uri)
           .timeout(request.timeout);
+      out.followRedirects = request.followRedirects;
       request.headers.forEach((key, value) => out.headers.add(key, value));
-      if (request.body != null) out.write(request.body);
+      if (request.bodyBytes != null) {
+        out.add(request.bodyBytes!);
+      } else if (request.body != null) {
+        out.write(request.body);
+      }
       final response = await out.close().timeout(request.timeout);
-      final body = await utf8.decoder.bind(response).join();
-      return HttpResponse(status: response.statusCode, body: body);
+      final bytes = <int>[];
+      await for (final chunk in response) {
+        bytes.addAll(chunk);
+      }
+      final headerMap = <String, String>{};
+      response.headers.forEach((name, values) {
+        headerMap[name] = values.join(',');
+      });
+      return HttpResponse(
+        status: response.statusCode,
+        statusText: response.reasonPhrase,
+        body: utf8.decode(bytes, allowMalformed: true),
+        bodyBytes: bytes,
+        headers: headerMap,
+      );
     } finally {
       _clients.remove(request.requestId);
       client.close();
@@ -144,8 +197,13 @@ class IoHttpTransport implements HttpTransport {
       final out = await client
           .openUrl(request.method.toUpperCase(), request.uri)
           .timeout(request.timeout);
+      out.followRedirects = request.followRedirects;
       request.headers.forEach((key, value) => out.headers.add(key, value));
-      if (request.body != null) out.write(request.body);
+      if (request.bodyBytes != null) {
+        out.add(request.bodyBytes!);
+      } else if (request.body != null) {
+        out.write(request.body);
+      }
       final response = await out.close().timeout(request.timeout);
       // Emit decoded text as it arrives (SSE / chunked transfer). Cancellation
       // closes the client with force, which ends this stream promptly.
@@ -277,6 +335,11 @@ class HttpGateway {
     String method = 'GET',
     Map<String, String> headers = const <String, String>{},
     String? body,
+    List<int>? bodyBytes,
+    Duration? timeout,
+    int? maxResponseBytes,
+    bool followRedirects = true,
+    bool binary = false,
   }) async {
     if (!_enabled) {
       return _finish(HttpResult(requestId: requestId, ok: false, error: 'network gateway disabled'));
@@ -290,6 +353,7 @@ class HttpGateway {
       return _finish(HttpResult(requestId: requestId, ok: false, error: 'duplicate requestId'));
     }
     _inFlight.add(requestId);
+    final limit = maxResponseBytes ?? _maxResponseBytes;
     try {
       final response = await _transport.send(HttpRequest(
         requestId: requestId,
@@ -297,19 +361,24 @@ class HttpGateway {
         method: method,
         headers: headers,
         body: body,
-        timeout: _timeout,
+        bodyBytes: bodyBytes,
+        timeout: timeout ?? _timeout,
+        followRedirects: followRedirects,
       ));
       final status = response.status;
       final ok = status >= 200 && status < 300;
-      // Empty body on success (e.g. 204) is valid; bound oversized bodies.
-      final trimmed = response.body.length > _maxResponseBytes
-          ? response.body.substring(0, _maxResponseBytes)
-          : response.body;
+      final raw = response.bodyBytes ?? utf8.encode(response.body);
+      final truncated = raw.length > limit;
+      final bytes = truncated ? raw.sublist(0, limit) : raw;
       return _finish(HttpResult(
         requestId: requestId,
         ok: ok,
         status: status,
-        body: trimmed,
+        statusText: response.statusText,
+        body: binary ? null : utf8.decode(bytes, allowMalformed: true),
+        bodyBase64: binary ? base64Encode(bytes) : null,
+        headers: response.headers,
+        truncated: truncated,
         error: ok ? null : 'http status $status',
       ));
     } catch (e) {

@@ -5,9 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:todo/models/plugin.dart';
 import 'package:todo/models/todo.dart';
 import 'package:todo/services/http_service.dart';
+import 'package:todo/services/job_service.dart';
 import 'package:todo/services/oauth_service.dart';
+import 'package:todo/services/plugin_file_service.dart';
 import 'package:todo/services/plugin_manager.dart';
 import 'package:todo/services/plugin_runtime.dart';
+import 'package:todo/services/secure_store_service.dart';
 import 'package:todo/services/storage_service.dart';
 import 'package:uuid/uuid.dart';
 
@@ -29,6 +32,26 @@ class NavTarget {
   final String value;
 }
 
+/// A notification surfaced by a plugin (API 3.4 `notify.show`). The shell
+/// listens for these and presents them non-modally; nothing is persisted.
+class PluginNotification {
+  const PluginNotification({
+    required this.id,
+    required this.title,
+    required this.body,
+    this.progress,
+    this.clear = false,
+  });
+
+  final String id;
+  final String title;
+  final String body;
+  final Map<String, dynamic>? progress;
+
+  /// True when the plugin asked to dismiss a previously shown notification.
+  final bool clear;
+}
+
 /// Single source of truth for tasks, lists, preferences and plugin state.
 class AppState extends ChangeNotifier {
   AppState({
@@ -36,10 +59,17 @@ class AppState extends ChangeNotifier {
     PluginManager? pluginManager,
     OAuthFlow? oauthFlow,
     HttpGateway? httpGateway,
+    SecureStoreService? secureStore,
+    PluginFileService? fileService,
+    JobService? jobService,
   })  : _storage = storage ?? StorageService(),
         _pluginManager = pluginManager ?? PluginManager(),
         _oauthFlow = oauthFlow ?? OAuthFlow(),
-        _httpGateway = httpGateway ?? HttpGateway() {
+        _httpGateway = httpGateway ?? HttpGateway(),
+        _secureStore = secureStore ?? SecureStoreService(),
+        _fileService = fileService ?? PluginFileService() {
+    _jobService =
+        jobService ?? JobService(runStep: _runJobStep, onUpdate: _onJobUpdate);
     _oauthSub = _oauthFlow.results.listen((_) => notifyListeners());
     _httpSub = _httpGateway.results.listen((_) => notifyListeners());
   }
@@ -47,6 +77,26 @@ class AppState extends ChangeNotifier {
   final StorageService _storage;
   final PluginManager _pluginManager;
   final Uuid _uuid = const Uuid();
+
+  /// Keystore-backed, write-only secret store. Secrets are never persisted in
+  /// app state, never injected into the snapshot and never exported.
+  final SecureStoreService _secureStore;
+  SecureStoreService get secureStore => _secureStore;
+
+  /// File-handle registry. Bytes stay on disk; plugins only hold ids.
+  final PluginFileService _fileService;
+
+  /// Background job runner for multi-step host work.
+  late final JobService _jobService;
+
+  /// Secret *names* per plugin, cached so pluginSnapshot() stays synchronous.
+  /// Refreshed on load and after every secretsSet/Remove.
+  Map<String, List<String>> _secretNames = <String, List<String>>{};
+
+  /// Plugin notifications for the shell to present (never persisted).
+  final StreamController<PluginNotification> _notifyController =
+      StreamController<PluginNotification>.broadcast();
+  Stream<PluginNotification> get notifications => _notifyController.stream;
 
   /// Native OAuth / deep-link bridge, injectable for tests. Plugins start a
   /// flow via an intent and read the code back from the snapshot.
@@ -157,29 +207,271 @@ class AppState extends ChangeNotifier {
         // and continuously by the runtime driver (abort in-flight work).
         fetcher: _fetchThroughGateway,
         streamer: _streamThroughGateway,
+        hostCallHandler: _handleHostCall,
         networkEnabled: () => networkModuleEnabled,
       );
 
   /// Bridges a JS fetch() spec to the controlled HTTP gateway and maps the
   /// outcome to a Response-like payload for the Promise in the sandbox.
+  ///
+  /// API 3.4: the spec may carry `bodyEncoding: 'base64'`, `bodyFile` (a file
+  /// handle), `responseType: 'text'|'base64'|'file'`, `timeoutMs`,
+  /// `maxResponseBytes` and `followRedirects`. Binary bytes are decoded or
+  /// written to a temp file on the host; they never enter the JS heap unless
+  /// the plugin explicitly asks for base64.
   Future<HttpFetchResult> _fetchThroughGateway(Map<String, dynamic> spec) async {
+    final pluginId = '${spec['__pluginId'] ?? ''}';
     final headers = (spec['headers'] as Map?)?.map(
           (key, value) => MapEntry<String, String>('$key', '$value'),
         ) ??
         <String, String>{};
+
+    List<int>? bodyBytes;
+    final bodyFile = spec['bodyFile'] as String?;
+    if (bodyFile != null && bodyFile.isNotEmpty) {
+      final read = await _fileService.read(pluginId, bodyFile, <String, dynamic>{'as': 'base64'});
+      final data = read['data'];
+      if (data is! String) {
+        return HttpFetchResult.error('file handle unavailable');
+      }
+      try {
+        bodyBytes = base64Decode(data);
+      } catch (_) {
+        return HttpFetchResult.error('could not read file handle');
+      }
+    } else if (spec['body'] is String && spec['bodyEncoding'] == 'base64') {
+      try {
+        bodyBytes = base64Decode(spec['body'] as String);
+      } catch (_) {
+        return HttpFetchResult.error('invalid base64 body');
+      }
+    }
+
+    final responseType = '${spec['responseType'] ?? 'text'}';
+    final timeoutMs = (spec['timeoutMs'] as num?)?.toInt();
+    final maxBytes = (spec['maxResponseBytes'] as num?)?.toInt();
+    final follow = spec['followRedirects'] as bool? ?? true;
+
     final result = await _httpGateway.request(
       requestId: '${spec['requestId']}',
       url: '${spec['url']}',
       method: '${spec['method'] ?? 'GET'}',
       headers: headers,
-      body: spec['body'] as String?,
+      body: bodyBytes == null ? spec['body'] as String? : null,
+      bodyBytes: bodyBytes,
+      timeout: timeoutMs == null
+          ? null
+          : Duration(milliseconds: timeoutMs.clamp(1, 600000)),
+      // Default 8 MiB for binary transfers; the gateway still enforces its own
+      // hard ceiling and the host caps the declared value.
+      maxResponseBytes: (maxBytes ?? (8 * 1024 * 1024)).clamp(1, 64 * 1024 * 1024),
+      followRedirects: follow,
+      binary: responseType != 'text',
     );
+
+    if (responseType == 'file' && result.ok && result.bodyBase64 != null) {
+      final name = _fileNameFrom(result.headers, result.requestId);
+      final handle = await _fileService.temp(pluginId, <String, dynamic>{
+        'name': name,
+        'data': result.bodyBase64,
+      });
+      return HttpFetchResult(
+        ok: handle['id'] != null,
+        status: result.status,
+        statusText: result.statusText,
+        headers: result.headers,
+        fileId: handle['id'] as String?,
+        size: handle['size'] as int?,
+        encoding: 'file',
+        error: handle['error'] as String?,
+      );
+    }
+
     return HttpFetchResult(
       ok: result.ok,
       status: result.status,
+      statusText: result.statusText,
       body: result.body,
+      bodyBase64: result.bodyBase64,
+      headers: result.headers,
       error: result.error,
+      encoding: responseType == 'text' ? 'text' : 'base64',
+      truncated: result.truncated,
     );
+  }
+
+  String _fileNameFrom(Map<String, String>? headers, String fallback) {
+    final disposition = headers?['content-disposition'] ??
+        headers?['Content-Disposition'];
+    if (disposition != null) {
+      final match = RegExp(r'''filename\*?=(?:UTF-8'')?"?([^";]+)''')
+          .firstMatch(disposition);
+      if (match != null) return Uri.decodeComponent(match.group(1)!.trim());
+    }
+    return 'download_$fallback.bin';
+  }
+
+  /// Generic host RPC reached from JS via __todoCall. Only methods the host
+  /// knows are handled; anything else fails closed. The plugin id is stamped
+  /// by PluginRuntime, never supplied by the plugin.
+  Future<Map<String, dynamic>> _handleHostCall(
+    String method,
+    Map<String, dynamic> args,
+    String pluginId,
+  ) async {
+    switch (method) {
+      case 'fs.pick':
+        return _fileService.pick(pluginId, args);
+      case 'fs.read':
+        final id = args['id'] as String?;
+        if (id == null) return <String, dynamic>{'error': 'missing file id'};
+        return _fileService.read(pluginId, id, args);
+      case 'fs.temp':
+        return _fileService.temp(pluginId, args);
+      case 'fs.remove':
+        final id = args['id'] as String?;
+        if (id == null) return <String, dynamic>{'error': 'missing file id'};
+        return <String, dynamic>{'removed': await _fileService.remove(pluginId, id)};
+      case 'job.start':
+        return _jobService.start(pluginId, args);
+      case 'remote.request':
+        return _remoteRequest(pluginId, args);
+      default:
+        return <String, dynamic>{'error': 'unknown host method: $method'};
+    }
+  }
+
+  /// Executes a request against a remote declared in the plugin manifest.
+  ///
+  /// The origin is hard-bound: the final URL is built from the declared origin
+  /// and the relative path, so a secret can only ever go to that host. Headers
+  /// whose values are secrets are resolved from the keystore on the host; the
+  /// JS side never receives them.
+  Future<Map<String, dynamic>> _remoteRequest(
+    String pluginId,
+    Map<String, dynamic> args,
+  ) async {
+    final remoteId = args['remoteId'] as String?;
+    final path = args['path'] as String? ?? '';
+    if (remoteId == null) return <String, dynamic>{'ok': false, 'error': 'missing remoteId'};
+
+    final record = _plugins
+        .where((p) => p.manifest.id == pluginId)
+        .cast<PluginRecord?>()
+        .firstWhere((p) => p != null, orElse: () => null);
+    final remote = record?.manifest.remotes
+        .where((r) => r.id == remoteId)
+        .cast<PluginRemote?>()
+        .firstWhere((r) => r != null, orElse: () => null);
+    if (remote == null) return <String, dynamic>{'ok': false, 'error': 'unknown remote'};
+
+    final origin = Uri.tryParse(remote.origin);
+    if (origin == null || origin.host.isEmpty) {
+      return <String, dynamic>{'ok': false, 'error': 'invalid remote origin'};
+    }
+    if (path.contains('://') || path.startsWith('//')) {
+      return <String, dynamic>{'ok': false, 'error': 'absolute path not allowed'};
+    }
+    final normalizedPath = path.startsWith('/') ? path.substring(1) : path;
+    final uri = Uri.parse('${remote.origin.replaceAll(RegExp(r'/+$'), '')}/$normalizedPath');
+    if (uri.host != origin.host || uri.scheme != origin.scheme) {
+      return <String, dynamic>{'ok': false, 'error': 'origin mismatch'};
+    }
+
+    final headers = <String, String>{...remote.staticHeaders};
+    headers.addAll(await _secureStore.resolve(pluginId, remote.secretHeaders));
+    final extra = (args['headers'] as Map?)?.map(
+      (key, value) => MapEntry<String, String>('$key', '$value'),
+    );
+    if (extra != null) headers.addAll(extra);
+
+    final body = args['body'];
+    final result = await _httpGateway.request(
+      requestId: 'remote_${DateTime.now().microsecondsSinceEpoch}',
+      url: uri.toString(),
+      method: '${args['method'] ?? (body == null ? 'GET' : 'POST')}',
+      headers: headers,
+      body: body == null ? null : (body is String ? body : jsonEncode(body)),
+      binary: false,
+    );
+    return <String, dynamic>{
+      'ok': result.ok,
+      'status': result.status,
+      'statusText': result.statusText,
+      'body': result.body,
+      'headers': result.headers ?? const <String, String>{},
+      if (result.error != null) 'error': result.error,
+    };
+  }
+
+  /// One job step. A `request` step goes through a declared remote when
+  /// `remote` is set, otherwise a direct (gateway-validated) HTTPS URL.
+  Future<Map<String, dynamic>> _runJobStep(
+    String pluginId,
+    Map<String, dynamic> step,
+  ) async {
+    final kind = '${step['kind'] ?? 'request'}';
+    if (kind == 'request' || kind == 'upload') {
+      if (step['remote'] != null) {
+        final args = <String, dynamic>{
+          'remoteId': step['remote'],
+          'path': step['path'] ?? '',
+          'method': step['method'],
+          'body': step['body'],
+        };
+        final result = await _remoteRequest(pluginId, args);
+        return <String, dynamic>{
+          'ok': result['ok'] == true,
+          'status': result['status'],
+          'body': result['body'],
+          if (result['error'] != null) 'error': result['error'],
+        };
+      }
+      final url = step['url'] as String?;
+      if (url == null) return <String, dynamic>{'ok': false, 'error': 'missing url'};
+      final result = await _httpGateway.request(
+        requestId: 'job_${DateTime.now().microsecondsSinceEpoch}',
+        url: url,
+        method: '${step['method'] ?? 'POST'}',
+        headers: (step['headers'] as Map?)?.map(
+              (key, value) => MapEntry<String, String>('$key', '$value'),
+            ) ??
+            const <String, String>{},
+        body: step['body'] == null ? null : jsonEncode(step['body']),
+        bodyBytes: step['bodyFile'] == null
+            ? null
+            : await _readFileBytes(pluginId, '${step['bodyFile']}'),
+      );
+      return <String, dynamic>{
+        'ok': result.ok,
+        'status': result.status,
+        'body': result.body,
+        if (result.error != null) 'error': result.error,
+      };
+    }
+    return <String, dynamic>{'ok': false, 'error': 'unknown step kind: $kind'};
+  }
+
+  Future<List<int>?> _readFileBytes(String pluginId, String id) async {
+    final read = await _fileService.read(pluginId, id, <String, dynamic>{'as': 'base64'});
+    final data = read['data'];
+    if (data is! String) return null;
+    try {
+      return base64Decode(data);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _onJobUpdate(String pluginId, Map<String, dynamic> job) {
+    notifyListeners();
+    if (job['status'] == 'done' || job['status'] == 'error') {
+      _notifyController.add(PluginNotification(
+        id: 'job:${job['id']}',
+        title: job['status'] == 'done' ? 'Job complete' : 'Job failed',
+        body: '${job['step']}/${job['total']} steps',
+      ));
+    }
   }
 
   /// Bridges a JS net.stream() spec to the controlled gateway's chunk stream.
@@ -409,10 +701,26 @@ class AppState extends ChangeNotifier {
       }
     }
     _plugins = all;
+    await _refreshSecretNames();
     _loaded = true;
     _syncNetworkGateway();
     await _refreshDescribedContributions();
     notifyListeners();
+  }
+
+  /// Loads secret names per plugin from the keystore so `secrets.list()` and
+  /// the injected `__TODO_SECRETS__` stay accurate without exposing values.
+  Future<void> _refreshSecretNames() async {
+    final names = <String, List<String>>{};
+    for (final record in _plugins) {
+      try {
+        final set = await _secureStore.names(record.manifest.id);
+        if (set.isNotEmpty) names[record.manifest.id] = set.toList()..sort();
+      } catch (_) {
+        // A keystore failure must not block startup.
+      }
+    }
+    _secretNames = names;
   }
 
   /// Asks each enabled plugin for its `describe().contributes` and stores it as
@@ -1302,6 +1610,21 @@ class AppState extends ChangeNotifier {
           'totalQuotaBytes': totalQuotaBytes,
           'overview': storageOverview(),
         },
+        // Per-plugin runtime state. PluginRuntime strips these maps and injects
+        // only the caller's slice. Secret *names* only — values never appear
+        // here, and the secure store is not part of this map at all.
+        'jobs': <String, dynamic>{
+          for (final p in _plugins)
+            p.manifest.id: _jobService.list(p.manifest.id),
+        },
+        'files': <String, dynamic>{
+          for (final p in _plugins)
+            p.manifest.id: _fileService.snapshot(p.manifest.id),
+        },
+        'secretNames': <String, dynamic>{
+          for (final entry in _secretNames.entries)
+            entry.key: List<String>.from(entry.value),
+        },
       };
 
   /// Executes a plugin intent against the real state.
@@ -1317,6 +1640,20 @@ class AppState extends ChangeNotifier {
     }
     if (op == 'storageSetQuota' || op == 'storageClearCache') {
       return _applyStorageAdminIntent(op, args);
+    }
+    // Secrets, notifications and jobs are host capabilities, not storage. The
+    // secrets namespace is deliberately separate from `storage`: set/remove
+    // write to the keystore and never touch the persisted plugin documents.
+    if (op == 'secretsSet' || op == 'secretsRemove') {
+      return _applySecretsIntent(op, args);
+    }
+    if (op == 'notifyShow' || op == 'notifyClear') {
+      return _applyNotifyIntent(op, args);
+    }
+    if (op == 'jobCancel') {
+      final pluginId = args['__pluginId'] as String? ?? '';
+      final id = args['id'] as String? ?? '';
+      return _jobService.cancel(pluginId, id);
     }
     if (op == 'setContributions') {
       return _applyContributionsIntent(args);
@@ -1429,6 +1766,72 @@ class AppState extends ChangeNotifier {
         return clearPluginCache(target);
     }
     return false;
+  }
+
+  /// Write-only secret intents. Values go straight to the platform keystore;
+  /// they are never written to the persisted app-state document, never added
+  /// to the snapshot and never returned to a plugin. Only the *names* are
+  /// cached (for `secrets.list()`).
+  Future<bool> _applySecretsIntent(String op, Map<String, dynamic> args) async {
+    final pluginId = args['__pluginId'] as String?;
+    final name = args['name'] as String?;
+    if (pluginId == null || pluginId.isEmpty || name == null || name.isEmpty) {
+      return false;
+    }
+    if (op == 'secretsSet') {
+      final value = args['value'];
+      if (value is! String) return false;
+      await _secureStore.set(pluginId, name, value);
+    } else {
+      await _secureStore.remove(pluginId, name);
+    }
+    final names = (await _secureStore.names(pluginId)).toList()..sort();
+    _secretNames = Map<String, List<String>>.of(_secretNames);
+    if (names.isEmpty) {
+      _secretNames.remove(pluginId);
+    } else {
+      _secretNames[pluginId] = names;
+    }
+    notifyListeners();
+    // Intentionally NOT persisted: secrets live only in the keystore.
+    return true;
+  }
+
+  /// Writes one secret on behalf of the host-rendered form (the `secret` field
+  /// type). The plaintext never enters the plugin's storage document; the form
+  /// drops it from the returned values and the plugin only sees the name.
+  Future<void> setPluginSecret(String pluginId, String name, String value) async {
+    if (pluginId.isEmpty || name.isEmpty) return;
+    await _secureStore.set(pluginId, name, value);
+    final names = (await _secureStore.names(pluginId)).toList()..sort();
+    _secretNames = Map<String, List<String>>.of(_secretNames);
+    if (names.isEmpty) {
+      _secretNames.remove(pluginId);
+    } else {
+      _secretNames[pluginId] = names;
+    }
+    notifyListeners();
+  }
+
+  /// Host notifications. Nothing is persisted; the shell listens on the stream
+  /// and presents a non-modal surface, dismissing on `clear`.
+  Future<bool> _applyNotifyIntent(String op, Map<String, dynamic> args) async {
+    final pluginId = args['__pluginId'] as String? ?? '';
+    final id = args['id'] as String? ?? 'n_${DateTime.now().microsecondsSinceEpoch}';
+    final scopedId = pluginId.isEmpty ? id : '$pluginId:$id';
+    if (op == 'notifyClear') {
+      _notifyController.add(PluginNotification(id: scopedId, title: '', body: '', clear: true));
+      return true;
+    }
+    _notifyController.add(PluginNotification(
+      id: scopedId,
+      title: args['title'] as String? ?? '',
+      body: args['body'] as String? ?? '',
+      progress: args['progress'] is Map
+          ? Map<String, dynamic>.from(args['progress'] as Map)
+          : null,
+    ));
+    return true;
   }
 
   /// Runtime contribution overrides written by `plugins.setContributions`.
@@ -1802,6 +2205,7 @@ class AppState extends ChangeNotifier {
     _httpGateway.dispose();
     _pluginRuntime?.dispose();
     _navController.close();
+    _notifyController.close();
     super.dispose();
   }
 }

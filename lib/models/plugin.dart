@@ -217,6 +217,55 @@ class PluginSettingsEntry {
 }
 
 /// Parsed `todoPlugin` section of a standard npm package.json.
+/// A remote endpoint a plugin may call through the host (API 3.4).
+///
+/// The host builds every request URL from [origin] and rejects any path that
+/// escapes it, so a secret can only ever be sent to the declared origin. Header
+/// values that come from secrets are read from the platform keystore on the
+/// host and injected here; JavaScript never sees the value.
+class PluginRemote {
+  const PluginRemote({
+    required this.id,
+    required this.origin,
+    this.staticHeaders = const <String, String>{},
+    this.secretHeaders = const <String, String>{},
+  });
+
+  final String id;
+
+  /// Scheme + host (+ optional port), e.g. `https://ima.qq.com`. Paths are
+  /// appended by the host; absolute URLs supplied by a plugin are rejected.
+  final String origin;
+
+  /// Constant headers sent with every call (e.g. an API context version).
+  final Map<String, String> staticHeaders;
+
+  /// Header name -> secret name. The host resolves the value from the keystore.
+  final Map<String, String> secretHeaders;
+
+  factory PluginRemote.fromJson(Map<String, dynamic> json) => PluginRemote(
+        id: json['id'] as String? ?? '',
+        origin: json['origin'] as String? ?? '',
+        staticHeaders: _stringMap(json['staticHeaders']),
+        secretHeaders: _stringMap(json['secrets']),
+      );
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'origin': origin,
+        if (staticHeaders.isNotEmpty) 'staticHeaders': staticHeaders,
+        if (secretHeaders.isNotEmpty) 'secrets': secretHeaders,
+      };
+
+  static Map<String, String> _stringMap(dynamic raw) {
+    if (raw is! Map) return const <String, String>{};
+    return <String, String>{
+      for (final entry in raw.entries)
+        '${entry.key}': '${entry.value}',
+    };
+  }
+}
+
 class PluginManifest {
   const PluginManifest({
     required this.id,
@@ -232,6 +281,7 @@ class PluginManifest {
     this.tabHandler,
     this.homeCards = const <PluginHomeCard>[],
     this.settingsEntries = const <PluginSettingsEntry>[],
+    this.remotes = const <PluginRemote>[],
     this.defaultEnabled = false,
   });
 
@@ -251,6 +301,10 @@ class PluginManifest {
   final String? tabHandler;
   final List<PluginHomeCard> homeCards;
   final List<PluginSettingsEntry> settingsEntries;
+
+  /// Declared remote endpoints (API 3.4). Only these origins may receive the
+  /// headers whose values come from stored secrets.
+  final List<PluginRemote> remotes;
 
   /// Whether a built-in starts enabled on first launch. Third-party plugins
   /// are always enabled on install; only built-ins use this initial policy.
@@ -291,6 +345,10 @@ class PluginManifest {
           .whereType<Map>()
           .map((e) => PluginSettingsEntry.fromJson(Map<String, dynamic>.from(e)))
           .toList(),
+      remotes: (plugin['remotes'] as List? ?? const <dynamic>[])
+          .whereType<Map>()
+          .map((e) => PluginRemote.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
       defaultEnabled: plugin['defaultEnabled'] as bool? ?? false,
     );
   }
@@ -306,6 +364,8 @@ class PluginManifest {
           'id': id,
           'displayName': name.toJson(),
           'defaultEnabled': defaultEnabled,
+          if (remotes.isNotEmpty)
+            'remotes': remotes.map((r) => r.toJson()).toList(),
           'contributes': <String, dynamic>{
             'goals': goals.map((g) => g.toJson()).toList(),
             'quickActions': actions.map((a) => a.toJson()).toList(),

@@ -128,7 +128,10 @@ class _TabContentState extends State<_TabContent> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => PluginFormSheet(definition: definition),
+      builder: (_) => PluginFormSheet(
+        definition: definition,
+        pluginId: widget.record.manifest.id,
+      ),
     );
     if (values == null) return;
     await state.invokePlugin(

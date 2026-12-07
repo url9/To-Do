@@ -181,7 +181,7 @@ synchronous and crash-safe: a plugin never calls Dart directly. It reads a
 snapshot and records **intents** that the host validates and applies after the
 handler returns. A throwing or malformed plugin cannot corrupt host state.
 
-## Host API — `require('todo')` (v3.3)
+## Host API — `require('todo')` (v3.4)
 
 `require('todo')` always returns the bridge object (in a plain script it is an
 empty stub; the host injects the real bridge before every handler call).
@@ -204,11 +204,17 @@ returns; each returns `{ op, ok: true }`.
 | `settings` | `get`, `setThemeMode`, `setLocale`, `setConfirmBeforeDelete`, `setWeekStartsOnMonday`, `setShowEmptySmartLists`, `setNotificationsEnabled` |
 | `plugins` | `all`, `homeCards`, `quickActions`, `toggle`, `setContributions` (API 3.2) |
 | `nav` | `openList`, `openTask`, `openCompose`, `openSmartList`, `clearList`, `openStorage` (API 3.3) |
-| `net` | `fetch`, `batch`, `stream`, `result`, `results`, `consume`, `cancel`, `cancelAll` |
+| `net` | `fetch`, `batch`, `remote` (API 3.4), `stream`, `result`, `results`, `consume`, `cancel`, `cancelAll` |
 | `auth` | `authorize`, `result`, `results`, `consume` |
 | `storage` | `get`, `put`, `remove` (API 3.1); `cacheGet`, `cachePut`, `cacheRemove`, `info`, `admin` (API 3.3) |
+| `cache` | `get`, `put`, `remove` (API 3.4; alias of the cache document) |
+| `secrets` | `set`, `remove`, `list`, `has` (API 3.4; write-only, keystore) |
+| `crypto` | `hmac`, `digest` (API 3.4; SHA-1 / HMAC-SHA1) |
+| `fs` | `pick`, `info`, `read`, `temp`, `remove` (API 3.4; file handles) |
+| `job` | `start`, `status`, `list`, `cancel` (API 3.4; background steps) |
+| `notify` | `show`, `clear` (API 3.4) |
 
-The top-level `version` string is the host API version (`3.3.0`), on its own
+The top-level `version` string is the host API version (`3.4.0`), on its own
 semantic-version track independent of the app version.
 
 ### Tasks & lists (namespace `tasks` / `lists`)
@@ -391,6 +397,148 @@ caller id is stamped by the host when an intent is applied, so a plugin cannot
 forge `__pluginId` to write another plugin's slot, quota or cache. Documents
 and quotas survive reload, app-data import/export and plugin uninstall. Storage
 is local — it uses no network and is unaffected by the Network Module switch.
+
+### Binary network, headers & budgets (namespace `net`, API 3.4)
+
+`net.fetch(url, opts)` keeps going through the single `HttpGateway` (HTTPS +
+host allow-list + Network Module switch) but now accepts:
+
+| Option | Meaning |
+| --- | --- |
+| `body` + `bodyEncoding: 'utf8'\|'base64'` | Send a text body, or base64-decoded bytes |
+| `bodyFile: handleId` | Stream a `fs` handle as the request body (no JS heap copy) |
+| `responseType: 'text'\|'base64'\|'file'` | Text (default), raw base64, or write to a temp file and return `fileId` |
+| `timeoutMs` | Per-request timeout (host caps it at 600s) |
+| `maxResponseBytes` | Response cap (default 8 MiB; host caps at 64 MiB) |
+| `followRedirects` | Default `true` |
+
+The response object exposes `status`, `statusText`, `headers` (a plain map),
+`text()`/`json()`, plus `base64()`, `fileId`, `size` and `truncated` when
+applicable. Headers matter: a `get_media_info`-style call returns `url_info.
+headers` that must be echoed on the follow-up request.
+
+`net.remote(remoteId, path, body, opts)` calls an endpoint declared in
+`package.json` (see below). The host builds the URL from the declared origin,
+injects static and secret headers, and rejects absolute paths or origin
+mismatches. It still passes through the same gateway policy.
+
+### Secrets & declarative remotes (API 3.4)
+
+Credentials are stored in the **platform keystore** (Android
+EncryptedSharedPreferences with the master key in Android Keystore; iOS
+Keychain) — never in the plugin storage document, the snapshot or an export.
+
+```js
+todo.secrets.set('imaApiKey', value);   // write-only
+todo.secrets.remove('imaApiKey');
+todo.secrets.list();                    // [{ key: 'imaApiKey', set: true }]
+todo.secrets.has('imaApiKey');          // true
+```
+
+There is **no `get`**: a plugin cannot read a value back, so a compromised
+handler cannot exfiltrate a credential. `secrets` is a separate namespace from
+`storage`; `storage.get()` never contains secrets.
+
+Declare the destination in `package.json` so the credential never enters
+JavaScript at all:
+
+```json
+"todoPlugin": {
+  "remotes": [{
+    "id": "ima",
+    "origin": "https://ima.qq.com",
+    "secrets": { "ima-openapi-apikey": "imaApiKey" },
+    "staticHeaders": { "ima-openapi-ctx": "skill_version=1" }
+  }]
+}
+```
+
+```js
+const res = await todo.net.remote('ima', 'openapi/note/v1/import_doc',
+  { content_format: 1, content: markdown });
+```
+
+The host stamps the headers **only for the declared origin**; a secret can
+never be sent anywhere else.
+
+The host-rendered form also supports a `secret` field type: the input is a
+password box, the value is written straight to the keystore, and it is dropped
+from the values returned to the plugin.
+
+### Crypto (API 3.4)
+
+```js
+todo.crypto.digest('sha1', data, { as: 'hex' })        // hex by default
+todo.crypto.hmac('sha1', key, data, { as: 'base64' })
+```
+
+Strings in, strings out. SHA-1 and HMAC-SHA1 are implemented in the shipped
+shim (QuickJS has no crypto module) and are enough for COS
+`q-sign-algorithm=sha1` request signing. Signing happens in the plugin; the
+host only provides the primitive.
+
+### File handles (namespace `fs`, API 3.4)
+
+Bytes never enter the JS heap. A plugin holds opaque ids:
+
+```js
+const { files } = await todo.fs.pick({ accept: ['.pdf', 'image/*'], multiple: false });
+const id = files[0].id;
+const head = await todo.fs.read(id, { as: 'base64', offset: 0, length: 16 });
+const info = todo.fs.info(id);                 // { id, name, size, mime }
+const tmp = await todo.fs.temp({ name: 'a.bin', data: base64 });
+await todo.fs.remove(tmp.id);
+```
+
+Handles are per-plugin, expire after 5 minutes (refreshed on use), and the user
+must pick a file each time — a plugin cannot enumerate the filesystem. Only
+host-created temp files are deleted on expiry; user originals are never
+touched.
+
+### Background jobs (namespace `job`, API 3.4)
+
+Long work such as `create_media → upload → add_knowledge` outlives the 30s
+handler budget:
+
+```js
+const { id } = await todo.job.start({
+  id: 'kb-upload-1',
+  steps: [
+    { kind: 'request', remote: 'ima', path: 'openapi/wiki/v1/create_media', body: {...} },
+    { kind: 'request', remote: 'ima', path: 'openapi/wiki/v1/add_knowledge', body: {...} }
+  ],
+  retry: { max: 3, codes: [110010, 110021], backoffMs: 2000 }
+});
+// later invocation:
+todo.job.status(id);   // { status, step, total, results, error }
+todo.job.list();
+todo.job.cancel(id);
+```
+
+State is mirrored into the snapshot per plugin; jobs are not persisted across
+app restarts.
+
+### Notifications (API 3.4)
+
+```js
+todo.notify.show({ id: 'kb-1', title: 'Uploading', body: '2/5', progress: { done: 2, total: 5 } });
+todo.notify.clear('kb-1');
+```
+
+The shell presents these non-modally (snackbar). Nothing is persisted.
+
+### Cache alias (API 3.4)
+
+`todo.cache.get()/put(doc)/remove()` is an alias of
+`storage.cacheGet/cachePut/cacheRemove` — the same isolated second document,
+same quota accounting.
+
+### Encoders (API 3.4)
+
+The shim provides `TextEncoder`, `TextDecoder`, `atob` and `btoa`. Use
+`new TextEncoder().encode(str)` before sending bytes and validate UTF-8 before
+writing text that must round-trip. `setTimeout` remains a no-op: there is no
+event loop; await bridge Promises instead.
 
 ### Native OAuth / deep-link (namespace `auth`)
 

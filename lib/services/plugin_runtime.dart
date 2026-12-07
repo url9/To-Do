@@ -60,6 +60,9 @@ class PluginRuntime {
     JavascriptRuntime Function()? runtimeFactory,
     Future<HttpFetchResult> Function(Map<String, dynamic> spec)? fetcher,
     Stream<String> Function(Map<String, dynamic> spec)? streamer,
+    Future<Map<String, dynamic>> Function(
+            String method, Map<String, dynamic> args, String pluginId)?
+        hostCallHandler,
     bool Function()? networkEnabled,
     Duration? handlerTimeout,
     Duration? pumpInterval,
@@ -69,6 +72,7 @@ class PluginRuntime {
         _runtimeFactory = runtimeFactory,
         _fetcher = fetcher,
         _streamer = streamer,
+        _hostCallHandler = hostCallHandler,
         _networkEnabled = networkEnabled,
         _handlerTimeout = handlerTimeout ?? kHandlerTimeout,
         _pumpInterval = pumpInterval ?? kPumpInterval;
@@ -79,6 +83,9 @@ class PluginRuntime {
   final JavascriptRuntime Function()? _runtimeFactory;
   final Future<HttpFetchResult> Function(Map<String, dynamic> spec)? _fetcher;
   final Stream<String> Function(Map<String, dynamic> spec)? _streamer;
+  final Future<Map<String, dynamic>> Function(
+          String method, Map<String, dynamic> args, String pluginId)?
+      _hostCallHandler;
   final bool Function()? _networkEnabled;
   final Duration _handlerTimeout;
   final Duration _pumpInterval;
@@ -184,10 +191,28 @@ class PluginRuntime {
       final cacheDoc = allCache is Map && allCache[pluginId] is Map
           ? Map<String, dynamic>.from(allCache[pluginId] as Map)
           : <String, dynamic>{};
+      // Jobs, file handles and secret *names* are per-plugin too. Stripping the
+      // shared maps and injecting only the caller's slice keeps one plugin from
+      // enumerating another's uploads, files or credential names.
+      final allJobs = snapshot['jobs'];
+      final ownJobs = allJobs is Map && allJobs[pluginId] is Map
+          ? Map<String, dynamic>.from(allJobs[pluginId] as Map)
+          : <String, dynamic>{};
+      final allFiles = snapshot['files'];
+      final ownFiles = allFiles is Map && allFiles[pluginId] is List
+          ? List<dynamic>.from(allFiles[pluginId] as List)
+          : <dynamic>[];
+      final allSecretNames = snapshot['secretNames'];
+      final ownSecretNames = allSecretNames is Map && allSecretNames[pluginId] is List
+          ? List<dynamic>.from(allSecretNames[pluginId] as List)
+          : <dynamic>[];
       final sandboxSnapshot = Map<String, dynamic>.from(snapshot)
         ..remove('pluginStorage')
         ..remove('pluginCache')
-        ..remove('storage');
+        ..remove('storage')
+        ..remove('jobs')
+        ..remove('files')
+        ..remove('secretNames');
 
       final snapshotLiteral = jsonEncode(jsonEncode(sandboxSnapshot));
       // Single-encoded on purpose: storage.get()/cacheGet() expect a plain
@@ -196,6 +221,9 @@ class PluginRuntime {
       final storageLiteral = jsonEncode(storageDoc);
       final cacheLiteral = jsonEncode(cacheDoc);
       final storageInfoLiteral = jsonEncode(storageInfo);
+      final jobsLiteral = jsonEncode(ownJobs);
+      final filesLiteral = jsonEncode(ownFiles);
+      final secretsLiteral = jsonEncode(ownSecretNames);
       final pluginIdLiteral = jsonEncode(pluginId);
       final payloadLiteral = jsonEncode(jsonEncode(payload));
 
@@ -205,6 +233,9 @@ var __TODO_PLUGIN_ID__ = $pluginIdLiteral;
 var __TODO_STORAGE__ = $storageLiteral;
 var __TODO_STORAGE_CACHE__ = $cacheLiteral;
 var __TODO_STORAGE_INFO__ = $storageInfoLiteral;
+var __TODO_JOBS__ = $jobsLiteral;
+var __TODO_FILES__ = $filesLiteral;
+var __TODO_SECRETS__ = $secretsLiteral;
 var __TODO_INTENTS__ = [];
 // Fresh async state each invoke: a failed handler must never inherit the
 // previous plugin's result. The shim's guarded initializer sees this defined.
@@ -220,7 +251,7 @@ __todoRunHandler('$handler', __todoPayload);
       // Drive async work: pump microtasks, dispatch netFetch intents through
       // the host's single gateway, settle the JS Promises, repeat until the
       // handler settles or the safety timeout fires.
-      final error = await _driveAsync();
+      final error = await _driveAsync(pluginId);
 
       // Collect the final handler state and all intents produced.
       final stateRaw = _runtime.evaluate('JSON.stringify(__TODO_ASYNC_STATE__)').stringResult;
@@ -238,7 +269,9 @@ __todoRunHandler('$handler', __todoPayload);
           // netFetch/netStream intents are consumed by the driver, never by
           // AppState. Cancellation intents are applied by AppState to abort the
           // real gateway requests.
-          if (item['op'] == 'netFetch' || item['op'] == 'netStream') {
+          if (item['op'] == 'netFetch' ||
+              item['op'] == 'netStream' ||
+              item['op'] == 'hostCall') {
             outcomes.add(true);
             continue;
           }
@@ -280,9 +313,10 @@ __todoRunHandler('$handler', __todoPayload);
 
   /// Pumps the QuickJS microtask queue and services network requests until the
   /// handler settles. Returns an error string on timeout/disable, else null.
-  Future<String?> _driveAsync() async {
+  Future<String?> _driveAsync(String pluginId) async {
     final deadline = DateTime.now().add(_handlerTimeout);
     final dispatched = <String>{};
+    var pendingPicks = 0;
 
     while (true) {
       _runtime.executePendingJob();
@@ -299,37 +333,84 @@ __todoRunHandler('$handler', __todoPayload);
         return 'gateway disabled';
       }
 
-      if (DateTime.now().isAfter(deadline)) {
+      // A file picker blocks on the user, not the network. Pause the deadline
+      // while a pick is outstanding so a slow chooser is not a "timeout".
+      if (pendingPicks == 0 && DateTime.now().isAfter(deadline)) {
         _runtime.evaluate('__todoSettleAll(false, "handler timeout")');
         _runtime.executePendingJob();
         return 'handler timeout';
       }
 
-      // Drain the intent queue for netFetch/netStream requests and dispatch
-      // new ones. Both are consumed here; neither is applied by AppState.
+      // Drain the intent queue: dispatch new network calls and host RPCs. These
+      // are consumed here; none is applied by AppState.
       final intentsRaw = _runtime.evaluate('JSON.stringify(__TODO_INTENTS__)').stringResult;
       final intents = jsonDecode(intentsRaw);
       if (intents is List) {
         for (final item in intents) {
           if (item is! Map) continue;
           final op = item['op'];
-          if (op != 'netFetch' && op != 'netStream') continue;
+          if (op != 'netFetch' && op != 'netStream' && op != 'hostCall') continue;
           final args = item['args'];
           if (args is! Map) continue;
           final spec = Map<String, dynamic>.from(args);
           final requestId = spec['requestId'] as String?;
           if (requestId == null || dispatched.contains(requestId)) continue;
           dispatched.add(requestId);
+          // Caller identity is host-owned: overwrite anything a plugin put in
+          // the spec so it can only reach its own files.
+          spec['__pluginId'] = pluginId;
           if (op == 'netFetch') {
             _dispatchFetch(spec, requestId);
-          } else {
+          } else if (op == 'netStream') {
             _dispatchStream(spec, requestId);
+          } else {
+            final method = spec['method'] as String? ?? '';
+            if (method == 'fs.pick') pendingPicks++;
+            _dispatchHostCall(spec, requestId, pluginId, () {
+              if (method == 'fs.pick' && pendingPicks > 0) pendingPicks--;
+            });
           }
         }
       }
 
       await Future<void>.delayed(_pumpInterval);
     }
+  }
+
+  /// Runs one generic host RPC (fs.*, remote.request, job.start) and settles
+  /// the JS Promise with the returned map. A missing handler fails closed.
+  void _dispatchHostCall(
+    Map<String, dynamic> spec,
+    String requestId,
+    String pluginId,
+    void Function() onSettled,
+  ) {
+    final handler = _hostCallHandler;
+    if (handler == null) {
+      _settleHostLater(requestId, false, <String, dynamic>{'error': 'host call unavailable'});
+      onSettled();
+      return;
+    }
+    final method = spec['method'] as String? ?? '';
+    final args = spec['args'] is Map
+        ? Map<String, dynamic>.from(spec['args'] as Map)
+        : <String, dynamic>{};
+    handler(method, args, pluginId).then(
+      (value) {
+        _settleHostLater(requestId, true, value);
+        onSettled();
+      },
+      onError: (Object e) {
+        _settleHostLater(requestId, false, <String, dynamic>{'error': '$e'});
+        onSettled();
+      },
+    );
+  }
+
+  void _settleHostLater(String requestId, bool ok, Map<String, dynamic> payload) {
+    final payloadLit = jsonEncode(jsonEncode(payload));
+    _runtime.evaluate('__todoSettleValue(${jsonEncode(requestId)}, $ok, $payloadLit)');
+    _runtime.executePendingJob();
   }
 
   /// Sends one gateway request (fire-and-forget) and injects its outcome back
@@ -401,14 +482,28 @@ class HttpFetchResult {
   const HttpFetchResult({
     required this.ok,
     this.status,
+    this.statusText,
     this.body,
+    this.bodyBase64,
+    this.headers,
     this.error,
+    this.encoding,
+    this.fileId,
+    this.size,
+    this.truncated = false,
   });
 
   final bool ok;
   final int? status;
+  final String? statusText;
   final String? body;
+  final String? bodyBase64;
+  final Map<String, String>? headers;
   final String? error;
+  final String? encoding;
+  final String? fileId;
+  final int? size;
+  final bool truncated;
 
   factory HttpFetchResult.error(String message) =>
       HttpFetchResult(ok: false, error: message);
@@ -416,7 +511,14 @@ class HttpFetchResult {
   Map<String, dynamic> toJson() => <String, dynamic>{
         'ok': ok,
         if (status != null) 'status': status,
+        if (statusText != null) 'statusText': statusText,
         if (body != null) 'body': body,
+        if (bodyBase64 != null) 'bodyBase64': bodyBase64,
+        if (headers != null && headers!.isNotEmpty) 'headers': headers,
         if (error != null) 'error': error,
+        if (encoding != null) 'encoding': encoding,
+        if (fileId != null) 'fileId': fileId,
+        if (size != null) 'size': size,
+        if (truncated) 'truncated': true,
       };
 }

@@ -50,8 +50,8 @@ void main() {
 
     test('every intent method and op is declared in the bridge', () {
       intents.forEach((method, op) {
-        // netFetch/netStream are produced by the shim, not bridge methods.
-        if (method == 'netFetch' || method == 'netStream') {
+        // netFetch/netStream/hostCall are produced by the shim, not bridge methods.
+        if (method == 'netFetch' || method == 'netStream' || method == 'hostCall') {
           expect(shim, contains("op: '$op'"),
               reason: 'shim must enqueue $op intent');
           return;

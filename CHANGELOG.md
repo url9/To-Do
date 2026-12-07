@@ -5,6 +5,49 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.0] - 2026-12-07
+
+### Added (Bridge API 3.4.0, non-breaking)
+
+- **`secrets` — write-only, keystore-backed credentials.** `secrets.set/remove/
+  list/has` store values in the platform keystore (Android
+  EncryptedSharedPreferences, master key held by Android Keystore; iOS
+  Keychain) via `flutter_secure_storage`. There is deliberately **no getter**:
+  a plugin can store a credential and reference it, but can never read the
+  plaintext back. Values never enter the snapshot, the persisted app-state
+  document or `exportData`. `minSdk` is now 23 so storage never falls back to
+  plaintext. `secrets` is a separate namespace from `storage`; plugin documents
+  and the keystore are never mixed.
+- **Declarative `remotes`.** `package.json` → `todoPlugin.remotes` declares an
+  origin, static headers and header→secret-name mappings. `net.remote(id, path,
+  body)` builds the URL from the declared origin (absolute paths rejected),
+  injects the headers host-side and still goes through the single `HttpGateway`
+  (HTTPS + allow-list + Network Module switch). JavaScript never sees a secret.
+- **`secret` form field type.** The host-rendered form renders a password
+  field; the value is written straight to the keystore and dropped from the
+  values handed to the plugin.
+- **`crypto`** — `hmac('sha1', key, data, {as})` and `digest('sha1', data,
+  {as})`, implemented in pure JS (QuickJS has no crypto module), returning
+  hex/base64. Enough for COS `q-sign-algorithm=sha1` request signing.
+- **`net` binary + headers.** `net.fetch` accepts `bodyEncoding:'base64'`,
+  `bodyFile` (file handle), `responseType:'text'|'base64'|'file'`,
+  `timeoutMs`, `maxResponseBytes` and `followRedirects`; the response now
+  exposes `headers`, `statusText`, `base64()`, `fileId` and `truncated`.
+- **`fs` file handles.** `fs.pick/info/read/temp/remove` keep bytes on the host:
+  plugins hold opaque ids (5-minute TTL, per-plugin, user-picked every time),
+  never paths or bytes. `net.fetch({bodyFile})` streams a handle without
+  loading it into the JS heap.
+- **`job` background step chains.** `job.start/status/list/cancel` runs
+  request/upload steps after the handler returns (so long uploads bypass the
+  30s budget) with retry-on-status, progress and cancellation; state is
+  mirrored into the snapshot.
+- **`notify`** — `notify.show/clear` surfaces host notifications (presented
+  non-modally by the shell).
+- **`cache`** — alias of the per-plugin cache document (`storage.cache*`).
+- **Shim encoders.** `TextEncoder`/`TextDecoder`/`atob`/`btoa` are now
+  available for UTF-8 validation and base64 handling.
+- Application version advances to 0.16.0; Bridge API advances 3.3.0 → 3.4.0.
+
 ## [0.15.0] - 2026-12-07
 
 ### Added (Bridge API 3.3.0, non-breaking)

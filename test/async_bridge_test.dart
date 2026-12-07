@@ -56,11 +56,22 @@ void main() {
           storageAdminSetQuota: typeof TodoBridge.storage.admin.setQuota,
           storageAdminClearCache: typeof TodoBridge.storage.admin.clearCache,
           navOpenStorage: typeof TodoBridge.nav.openStorage,
-          setContributions: typeof TodoBridge.plugins.setContributions
+          setContributions: typeof TodoBridge.plugins.setContributions,
+          netRemote: typeof TodoBridge.net.remote,
+          secretsSet: typeof TodoBridge.secrets.set,
+          secretsList: typeof TodoBridge.secrets.list,
+          cryptoHmac: typeof TodoBridge.crypto.hmac,
+          cryptoDigest: typeof TodoBridge.crypto.digest,
+          fsPick: typeof TodoBridge.fs.pick,
+          fsRead: typeof TodoBridge.fs.read,
+          jobStart: typeof TodoBridge.job.start,
+          jobStatus: typeof TodoBridge.job.status,
+          notifyShow: typeof TodoBridge.notify.show,
+          cacheGet: typeof TodoBridge.cache.get
         }));
       ''');
       final value = jsonDecode(out) as Map<String, dynamic>;
-      expect(value['version'], '3.3.0');
+      expect(value['version'], '3.4.0');
       expect(value['flat'], 'undefined', reason: 'flat API must be gone in v3');
       expect(value['tasksAll'], 'function');
       expect(value['netFetch'], 'function');
@@ -80,6 +91,17 @@ void main() {
       expect(value['storageAdminClearCache'], 'function');
       expect(value['navOpenStorage'], 'function');
       expect(value['setContributions'], 'function');
+      expect(value['netRemote'], 'function');
+      expect(value['secretsSet'], 'function');
+      expect(value['secretsList'], 'function');
+      expect(value['cryptoHmac'], 'function');
+      expect(value['cryptoDigest'], 'function');
+      expect(value['fsPick'], 'function');
+      expect(value['fsRead'], 'function');
+      expect(value['jobStart'], 'function');
+      expect(value['jobStatus'], 'function');
+      expect(value['notifyShow'], 'function');
+      expect(value['cacheGet'], 'function');
     });
 
     test('storage read returns an isolated clone and writes are intents', () {
