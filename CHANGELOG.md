@@ -59,6 +59,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   succeeded: the step that failed, or that was still in flight, is re-run.
   Terminal transitions now emit an update, so the final state is persisted and
   the completion notification is actually delivered (it never fired before).
+- **Platform capabilities are probed and reported.** A keystore or file-picker
+  plugin that is not registered on the current platform used to throw straight
+  into the sandbox. `SecureStoreService` now probes once at startup, exposes
+  `available`, and every operation degrades to a typed failure (`set`/`remove`
+  return `false`, `names`/`get` return empty) instead of throwing; `fs.pick`
+  answers `{ cancelled: true, error: 'file picker unavailable' }` on a missing
+  picker plugin. The new `capabilities` namespace (`get`/`has`) exposes
+  `network`, `secrets`, `files`, `notifications`, `jobs`, `crypto` and `binary`
+  in the snapshot, so a plugin can check before it promises the user a
+  credential or a file dialog. A secret write that could not be stored is
+  surfaced to the user in their own language.
+- **Notifications honour the user's switch and the user's language.**
+  `notify.show` is a no-op while Notifications are off (`notify.clear` still
+  works so an earlier surface can be dismissed), a job can opt out with
+  `notify: false`, and the job completion/failure titles and progress line are
+  localized instead of hardcoded English. The storage screen's "last used"
+  relative times are localized too.
 - Application version advances to 0.17.0; Bridge API advances 3.4.0 → 3.5.0.
 
 ## [0.16.0] - 2026-12-07

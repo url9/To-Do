@@ -131,13 +131,13 @@ class _StorageScreenState extends State<StorageScreen> {
 
   static String _relativeTime(int epochMs, AppLocalizations l10n) {
     final diff = DateTime.now().millisecondsSinceEpoch - epochMs;
-    if (diff < 0 || diff < 60 * 1000) return '${l10n.storageLastUsed}: now';
+    if (diff < 0 || diff < 60 * 1000) return l10n.storageLastUsedNow;
     final minutes = diff ~/ (60 * 1000);
-    if (minutes < 60) return '${l10n.storageLastUsed}: ${minutes}m';
+    if (minutes < 60) return l10n.storageLastUsedMinutes('$minutes');
     final hours = minutes ~/ 60;
-    if (hours < 24) return '${l10n.storageLastUsed}: ${hours}h';
+    if (hours < 24) return l10n.storageLastUsedHours('$hours');
     final days = hours ~/ 24;
-    return '${l10n.storageLastUsed}: ${days}d';
+    return l10n.storageLastUsedDays('$days');
   }
 }
 

@@ -780,4 +780,40 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get storageMB => 'MB';
+
+  @override
+  String get jobCompleteTitle => 'Job complete';
+
+  @override
+  String get jobFailedTitle => 'Job failed';
+
+  @override
+  String jobStepsProgress(String done, String total) {
+    return '$done/$total steps';
+  }
+
+  @override
+  String get secretStoreUnavailableTitle => 'Secure storage unavailable';
+
+  @override
+  String get secretStoreUnavailableBody =>
+      'This platform has no keystore, so the credential was not saved.';
+
+  @override
+  String get storageLastUsedNow => 'Last used: now';
+
+  @override
+  String storageLastUsedMinutes(String minutes) {
+    return 'Last used: ${minutes}m ago';
+  }
+
+  @override
+  String storageLastUsedHours(String hours) {
+    return 'Last used: ${hours}h ago';
+  }
+
+  @override
+  String storageLastUsedDays(String days) {
+    return 'Last used: ${days}d ago';
+  }
 }

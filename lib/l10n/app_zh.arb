@@ -311,5 +311,45 @@
   "storageTotalLimit": "总上限",
   "storageDefaultQuota": "每插件默认",
   "storagePluginDisabled": "已关闭",
-  "storageMB": "MB"
+  "storageMB": "MB",
+  "jobCompleteTitle": "任务完成",
+  "jobFailedTitle": "任务失败",
+  "jobStepsProgress": "已完成 {done}/{total} 步",
+  "@jobStepsProgress": {
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "secretStoreUnavailableTitle": "安全存储不可用",
+  "secretStoreUnavailableBody": "当前平台没有密钥库，凭证未保存。",
+  "storageLastUsedNow": "上次使用：刚刚",
+  "storageLastUsedMinutes": "上次使用：{minutes} 分钟前",
+  "@storageLastUsedMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "String"
+      }
+    }
+  },
+  "storageLastUsedHours": "上次使用：{hours} 小时前",
+  "@storageLastUsedHours": {
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "storageLastUsedDays": "上次使用：{days} 天前",
+  "@storageLastUsedDays": {
+    "placeholders": {
+      "days": {
+        "type": "String"
+      }
+    }
+  }
 }

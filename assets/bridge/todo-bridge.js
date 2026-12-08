@@ -399,6 +399,19 @@
       cancel: function (id) { return intent('jobCancel', { id: id }); }
     },
 
+    // ---- Host capabilities (API 3.5) -------------------------------------
+    // What actually works on this platform right now. `secrets` and `files`
+    // are false when the keystore/picker plugin is not registered here;
+    // `network` and `notifications` follow the user's switches. Probe before
+    // promising a credential or a file dialog.
+    capabilities: {
+      get: function () { return clone(snapshot().capabilities || {}); },
+      has: function (name) {
+        var caps = snapshot().capabilities || {};
+        return caps[name] === true;
+      }
+    },
+
     // ---- Host notifications ---------------------------------------------
     notify: {
       show: function (spec) { return intent('notifyShow', spec || {}); },

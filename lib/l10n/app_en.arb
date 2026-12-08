@@ -335,5 +335,45 @@
   "storageTotalLimit": "Total limit",
   "storageDefaultQuota": "Default per plugin",
   "storagePluginDisabled": "Disabled",
-  "storageMB": "MB"
+  "storageMB": "MB",
+  "jobCompleteTitle": "Job complete",
+  "jobFailedTitle": "Job failed",
+  "jobStepsProgress": "{done}/{total} steps",
+  "@jobStepsProgress": {
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "secretStoreUnavailableTitle": "Secure storage unavailable",
+  "secretStoreUnavailableBody": "This platform has no keystore, so the credential was not saved.",
+  "storageLastUsedNow": "Last used: now",
+  "storageLastUsedMinutes": "Last used: {minutes}m ago",
+  "@storageLastUsedMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "String"
+      }
+    }
+  },
+  "storageLastUsedHours": "Last used: {hours}h ago",
+  "@storageLastUsedHours": {
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "storageLastUsedDays": "Last used: {days}d ago",
+  "@storageLastUsedDays": {
+    "placeholders": {
+      "days": {
+        "type": "String"
+      }
+    }
+  }
 }

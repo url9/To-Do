@@ -47,35 +47,84 @@ class FlutterSecureStoreBackend implements SecureStoreBackend {
 /// read the plaintext back out. That keeps a compromised plugin from exfiltrating
 /// another secret it happens to know the name of, and stops secret values from
 /// ever entering the injectable snapshot or `exportData`.
+///
+/// The keystore is a platform capability: on a platform where the secure
+/// storage plugin is not registered (or the OS keystore is unavailable) every
+/// operation degrades to a no-op instead of throwing. [available] reports that
+/// state and [probe] establishes it once at startup, so a plugin can check
+/// `capabilities.has('secrets')` before it promises the user a credential.
 class SecureStoreService {
   SecureStoreService({SecureStoreBackend? backend})
       : _backend = backend ?? FlutterSecureStoreBackend();
 
   final SecureStoreBackend _backend;
+  bool _available = true;
 
   static const String _prefix = 'todo.secret.';
 
-  String _key(String pluginId, String name) => '$_prefix$pluginId.$name';
+  /// False once the backend proved unusable on this platform. Kept in sync by
+  /// [probe] and by every failed operation.
+  bool get available => _available;
 
-  Future<void> set(String pluginId, String name, String value) async {
-    if (pluginId.isEmpty || name.isEmpty) return;
-    await _backend.write(_key(pluginId, name), value);
+  /// Checks the backend once without writing anything. Safe at startup.
+  Future<bool> probe() async {
+    try {
+      await _backend.keys();
+      _available = true;
+    } catch (_) {
+      _available = false;
+    }
+    return _available;
   }
 
-  Future<void> remove(String pluginId, String name) async {
-    if (pluginId.isEmpty || name.isEmpty) return;
-    await _backend.delete(_key(pluginId, name));
+  String _key(String pluginId, String name) => '$_prefix$pluginId.$name';
+
+  /// Writes a secret. Returns false (and marks the store unavailable) instead
+  /// of throwing when the platform keystore cannot be reached.
+  Future<bool> set(String pluginId, String name, String value) async {
+    if (pluginId.isEmpty || name.isEmpty) return false;
+    try {
+      await _backend.write(_key(pluginId, name), value);
+      return true;
+    } catch (_) {
+      _available = false;
+      return false;
+    }
+  }
+
+  Future<bool> remove(String pluginId, String name) async {
+    if (pluginId.isEmpty || name.isEmpty) return false;
+    try {
+      await _backend.delete(_key(pluginId, name));
+      return true;
+    } catch (_) {
+      _available = false;
+      return false;
+    }
   }
 
   /// Reads one secret for host-side use (remote header injection). Never
   /// exposed to plugin JavaScript.
-  Future<String?> get(String pluginId, String name) =>
-      _backend.read(_key(pluginId, name));
+  Future<String?> get(String pluginId, String name) async {
+    try {
+      return await _backend.read(_key(pluginId, name));
+    } catch (_) {
+      _available = false;
+      return null;
+    }
+  }
 
-  /// Names of all secrets set by [pluginId] (no values).
+  /// Names of all secrets set by [pluginId] (no values). Empty when the
+  /// keystore is unavailable.
   Future<Set<String>> names(String pluginId) async {
     final prefix = '$_prefix$pluginId.';
-    final all = await _backend.keys();
+    final Set<String> all;
+    try {
+      all = await _backend.keys();
+    } catch (_) {
+      _available = false;
+      return <String>{};
+    }
     return all
         .where((key) => key.startsWith(prefix))
         .map((key) => key.substring(prefix.length))

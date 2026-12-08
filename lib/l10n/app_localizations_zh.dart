@@ -770,4 +770,39 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get storageMB => 'MB';
+
+  @override
+  String get jobCompleteTitle => '任务完成';
+
+  @override
+  String get jobFailedTitle => '任务失败';
+
+  @override
+  String jobStepsProgress(String done, String total) {
+    return '已完成 $done/$total 步';
+  }
+
+  @override
+  String get secretStoreUnavailableTitle => '安全存储不可用';
+
+  @override
+  String get secretStoreUnavailableBody => '当前平台没有密钥库，凭证未保存。';
+
+  @override
+  String get storageLastUsedNow => '上次使用：刚刚';
+
+  @override
+  String storageLastUsedMinutes(String minutes) {
+    return '上次使用：$minutes 分钟前';
+  }
+
+  @override
+  String storageLastUsedHours(String hours) {
+    return '上次使用：$hours 小时前';
+  }
+
+  @override
+  String storageLastUsedDays(String days) {
+    return '上次使用：$days 天前';
+  }
 }

@@ -212,7 +212,8 @@ returns; each returns `{ op, ok: true }`.
 | `crypto` | `hmac`, `digest` (API 3.4; SHA-1 / HMAC-SHA1) |
 | `fs` | `pick`, `info`, `read`, `temp`, `remove` (API 3.4; file handles) |
 | `job` | `start`, `status`, `list`, `cancel` (API 3.4); `resume` and envelope-aware success (API 3.5) |
-| `notify` | `show`, `clear` (API 3.4) |
+| `capabilities` | `get`, `has` (API 3.5; what works on this platform) |
+| `notify` | `show`, `clear` (API 3.4; gated by the Notifications switch in API 3.5) |
 
 The top-level `version` string is the host API version (`3.5.0`), on its own
 semantic-version track independent of the app version.
@@ -592,6 +593,35 @@ todo.notify.clear('kb-1');
 ```
 
 The shell presents these non-modally (snackbar). Nothing is persisted.
+
+Since API 3.5 `notify.show` honours the user's **Notifications** switch: with it
+off the call is a no-op that returns `{ ok: false }`, and
+`capabilities.has('notifications')` is `false` so a plugin can skip the call.
+`notify.clear` always works, so a surface shown earlier can still be dismissed.
+A job may also opt out of its own completion notification with
+`job.start({ ..., notify: false })`.
+
+### Host capabilities (namespace `capabilities`, API 3.5)
+
+```js
+todo.capabilities.get();          // { network, secrets, files, notifications, jobs, crypto, binary }
+todo.capabilities.has('secrets'); // false on a platform with no keystore
+```
+
+| Name | Meaning |
+| --- | --- |
+| `network` | The Network Module is on |
+| `secrets` | A platform keystore is reachable (probed at startup) |
+| `files` | A file picker is registered on this platform |
+| `notifications` | The user's Notifications switch is on |
+| `jobs`, `crypto`, `binary` | Always provided by the host |
+
+Probe before promising the user a credential or a file dialog: on a platform
+where the keystore or the picker plugin is missing, a `secrets.set` intent
+stores nothing (`secrets.has(name)` stays false and the host tells the user in
+their own language) and `fs.pick` returns
+`{ cancelled: true, error: 'file picker unavailable' }` instead of throwing.
+Nothing crashes and no error is swallowed silently.
 
 ### Cache alias (API 3.4)
 

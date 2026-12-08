@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:todo/l10n/app_localizations.dart';
 import 'package:todo/providers/app_state.dart';
 import 'package:todo/services/job_service.dart';
 import 'package:todo/services/plugin_manager.dart';
@@ -248,6 +250,42 @@ void main() {
       });
       await Future<void>.delayed(const Duration(milliseconds: 30));
       expect(service.status('p1', 'j1')!['status'], 'done');
+    });
+
+    test('a job may opt out of host notifications and resume may flip it',
+        () async {
+      final service = JobService(runStep: (pluginId, step) async {
+        return <String, dynamic>{'ok': false, 'status': 500};
+      });
+      await service.start('p1', <String, dynamic>{
+        'id': 'quiet',
+        'steps': <dynamic>[<String, dynamic>{'kind': 'request'}],
+        'notify': false,
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(service.status('p1', 'quiet')!['notify'], isFalse);
+      expect(
+        ((service.exportState()['p1'] as Map)['quiet'] as Map)['notify'],
+        isFalse,
+      );
+
+      await service.resume('p1', 'quiet', <String, dynamic>{
+        'steps': <dynamic>[<String, dynamic>{'kind': 'request'}],
+        'notify': true,
+      });
+      expect(service.status('p1', 'quiet')!['notify'], isTrue);
+    });
+  });
+
+  group('job notification strings', () {
+    test('both locales carry the job titles and the progress line', () {
+      final en = lookupAppLocalizations(const Locale('en'));
+      final zh = lookupAppLocalizations(const Locale('zh'));
+      expect(en.jobCompleteTitle, isNotEmpty);
+      expect(en.jobFailedTitle, isNotEmpty);
+      expect(en.jobStepsProgress('1', '3'), '1/3 steps');
+      expect(zh.jobCompleteTitle, isNot(en.jobCompleteTitle));
+      expect(zh.jobStepsProgress('1', '3'), isNot(en.jobStepsProgress('1', '3')));
     });
   });
 

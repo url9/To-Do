@@ -81,6 +81,8 @@ class JobService {
       'total': steps.length,
       'results': <dynamic>[],
       'error': null,
+      // A job may opt out of host notifications (`notify: false`).
+      'notify': spec['notify'] as bool? ?? true,
       'updatedAt': DateTime.now().millisecondsSinceEpoch,
     };
     _bucket(pluginId)[jobId] = job;
@@ -119,6 +121,7 @@ class JobService {
     job['status'] = 'running';
     job['error'] = null;
     job['total'] = steps.length;
+    if (spec['notify'] is bool) job['notify'] = spec['notify'];
     _touch(pluginId, job);
     unawaited(_run(pluginId, job, steps, retry, startAt: completed));
     return <String, dynamic>{'id': jobId, 'total': steps.length, 'resumeFrom': completed};
@@ -325,6 +328,7 @@ class JobService {
         'step': job['step'],
         'total': job['total'],
         'error': job['error'],
+        'notify': job['notify'] ?? true,
         'updatedAt': job['updatedAt'],
         'results': <Map<String, dynamic>>[
           for (final result in (job['results'] as List))

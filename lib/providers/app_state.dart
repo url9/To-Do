@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:todo/l10n/app_localizations.dart';
 import 'package:todo/models/plugin.dart';
 import 'package:todo/models/todo.dart';
 import 'package:todo/services/http_service.dart';
@@ -502,13 +503,16 @@ class AppState extends ChangeNotifier {
     // Keep the persisted document bounded and in step with the runner.
     _jobService.prune();
     unawaited(_persistJobs());
-    if (job['status'] == 'done' || job['status'] == 'error') {
-      _notifyController.add(PluginNotification(
-        id: 'job:${job['id']}',
-        title: job['status'] == 'done' ? 'Job complete' : 'Job failed',
-        body: '${job['step']}/${job['total']} steps',
-      ));
-    }
+    final status = '${job['status']}';
+    if (status != 'done' && status != 'error') return;
+    // A job may opt out (`notify: false`) and the user's switch always wins.
+    if (job['notify'] == false || !_notificationsEnabled) return;
+    final l10n = _l10n;
+    _notifyController.add(PluginNotification(
+      id: 'job:${job['id']}',
+      title: status == 'done' ? l10n.jobCompleteTitle : l10n.jobFailedTitle,
+      body: l10n.jobStepsProgress('${job['step']}', '${job['total']}'),
+    ));
   }
 
   /// Writes job metadata to its own document. Never throws: a storage failure
@@ -665,6 +669,32 @@ class AppState extends ChangeNotifier {
   bool get showEmptySmartLists => _showEmptySmartLists;
   bool get notificationsEnabled => _notificationsEnabled;
 
+  /// Host capabilities a plugin may probe before it relies on them.
+  ///
+  /// `secrets` and `files` reflect platform availability (a keystore or picker
+  /// plugin that is not registered on this platform turns them off instead of
+  /// throwing); `network` and `notifications` reflect the user's switches; the
+  /// rest are always provided by the host itself.
+  Map<String, bool> capabilities() => <String, bool>{
+        'network': networkModuleEnabled,
+        'secrets': _secureStore.available,
+        'files': _fileService.available,
+        'notifications': _notificationsEnabled,
+        'jobs': true,
+        'crypto': true,
+        'binary': true,
+      };
+
+  /// Localizations for host-emitted surfaces (job notifications, capability
+  /// failures). Falls back to English for an unsupported locale.
+  AppLocalizations get _l10n {
+    try {
+      return lookupAppLocalizations(_locale);
+    } catch (_) {
+      return lookupAppLocalizations(const Locale('en'));
+    }
+  }
+
   List<TodoList> get sortedLists {
     final copy = [..._lists];
     copy.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
@@ -762,6 +792,7 @@ class AppState extends ChangeNotifier {
       }
     }
     _plugins = all;
+    await _secureStore.probe();
     await _refreshSecretNames();
     await _restoreJobs();
     _loaded = true;
@@ -1693,6 +1724,8 @@ class AppState extends ChangeNotifier {
           for (final entry in _secretNames.entries)
             entry.key: List<String>.from(entry.value),
         },
+        // Host capabilities: what actually works on this platform right now.
+        'capabilities': capabilities(),
       };
 
   /// Gateway results grouped by owning plugin id and keyed by the request id
@@ -1862,18 +1895,27 @@ class AppState extends ChangeNotifier {
   /// they are never written to the persisted app-state document, never added
   /// to the snapshot and never returned to a plugin. Only the *names* are
   /// cached (for `secrets.list()`).
+  ///
+  /// A keystore that is unavailable on this platform is a normal outcome: the
+  /// intent reports failure and the host tells the user once, instead of the
+  /// write silently disappearing.
   Future<bool> _applySecretsIntent(String op, Map<String, dynamic> args) async {
     final pluginId = args['__pluginId'] as String?;
     final name = args['name'] as String?;
     if (pluginId == null || pluginId.isEmpty || name == null || name.isEmpty) {
       return false;
     }
+    bool ok;
     if (op == 'secretsSet') {
       final value = args['value'];
       if (value is! String) return false;
-      await _secureStore.set(pluginId, name, value);
+      ok = await _secureStore.set(pluginId, name, value);
     } else {
-      await _secureStore.remove(pluginId, name);
+      ok = await _secureStore.remove(pluginId, name);
+    }
+    if (!ok) {
+      _notifySecretStoreUnavailable();
+      return false;
     }
     final names = (await _secureStore.names(pluginId)).toList()..sort();
     _secretNames = Map<String, List<String>>.of(_secretNames);
@@ -1892,7 +1934,11 @@ class AppState extends ChangeNotifier {
   /// drops it from the returned values and the plugin only sees the name.
   Future<void> setPluginSecret(String pluginId, String name, String value) async {
     if (pluginId.isEmpty || name.isEmpty) return;
-    await _secureStore.set(pluginId, name, value);
+    final ok = await _secureStore.set(pluginId, name, value);
+    if (!ok) {
+      _notifySecretStoreUnavailable();
+      return;
+    }
     final names = (await _secureStore.names(pluginId)).toList()..sort();
     _secretNames = Map<String, List<String>>.of(_secretNames);
     if (names.isEmpty) {
@@ -1903,8 +1949,22 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Host-originated capability failure. Always shown: the user asked for a
+  /// credential to be stored and it could not be, which is not a plugin
+  /// notification the Notifications switch governs.
+  void _notifySecretStoreUnavailable() {
+    final l10n = _l10n;
+    _notifyController.add(PluginNotification(
+      id: 'host:secrets-unavailable',
+      title: l10n.secretStoreUnavailableTitle,
+      body: l10n.secretStoreUnavailableBody,
+    ));
+  }
+
   /// Host notifications. Nothing is persisted; the shell listens on the stream
-  /// and presents a non-modal surface, dismissing on `clear`.
+  /// and presents a non-modal surface, dismissing on `clear`. `notify.show`
+  /// honours the user's Notifications switch; `notify.clear` always works so a
+  /// previously shown surface can still be dismissed.
   Future<bool> _applyNotifyIntent(String op, Map<String, dynamic> args) async {
     final pluginId = args['__pluginId'] as String? ?? '';
     final id = args['id'] as String? ?? 'n_${DateTime.now().microsecondsSinceEpoch}';
@@ -1913,6 +1973,7 @@ class AppState extends ChangeNotifier {
       _notifyController.add(PluginNotification(id: scopedId, title: '', body: '', clear: true));
       return true;
     }
+    if (!_notificationsEnabled) return false;
     _notifyController.add(PluginNotification(
       id: scopedId,
       title: args['title'] as String? ?? '',

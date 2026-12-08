@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 
 /// A file the plugin may reference by opaque id. Bytes never enter the JS
 /// heap: the host keeps the path and the plugin only ever holds [id].
@@ -76,6 +77,12 @@ class PluginFileService {
   final Map<String, Map<String, PluginFileHandle>> _handles =
       <String, Map<String, PluginFileHandle>>{};
   int _seq = 0;
+  bool _available = true;
+
+  /// False once the platform picker proved unusable (its plugin is not
+  /// registered on this platform). A plugin should check
+  /// `capabilities.has('files')` instead of assuming `fs.pick` always works.
+  bool get available => _available;
 
   Map<String, PluginFileHandle> _bucket(String pluginId) =>
       _handles.putIfAbsent(pluginId, () => <String, PluginFileHandle>{});
@@ -133,7 +140,25 @@ class PluginFileService {
 
   Future<Map<String, dynamic>> pick(String pluginId, Map<String, dynamic> opts) async {
     await _sweep(pluginId);
-    final paths = await (_picker ?? _defaultPick)(opts);
+    final List<String>? paths;
+    try {
+      paths = await (_picker ?? _defaultPick)(opts);
+    } on MissingPluginException {
+      // No picker plugin registered for this platform: report it instead of
+      // throwing into the sandbox.
+      _available = false;
+      return <String, dynamic>{
+        'cancelled': true,
+        'files': <dynamic>[],
+        'error': 'file picker unavailable',
+      };
+    } catch (e) {
+      return <String, dynamic>{
+        'cancelled': true,
+        'files': <dynamic>[],
+        'error': '$e',
+      };
+    }
     if (paths == null) return <String, dynamic>{'cancelled': true, 'files': <dynamic>[]};
     final maxBytes = (opts['maxBytes'] as num?)?.toInt();
     final out = <Map<String, dynamic>>[];

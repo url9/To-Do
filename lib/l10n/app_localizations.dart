@@ -1579,6 +1579,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'MB'**
   String get storageMB;
+
+  /// No description provided for @jobCompleteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Job complete'**
+  String get jobCompleteTitle;
+
+  /// No description provided for @jobFailedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Job failed'**
+  String get jobFailedTitle;
+
+  /// No description provided for @jobStepsProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'{done}/{total} steps'**
+  String jobStepsProgress(String done, String total);
+
+  /// No description provided for @secretStoreUnavailableTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Secure storage unavailable'**
+  String get secretStoreUnavailableTitle;
+
+  /// No description provided for @secretStoreUnavailableBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This platform has no keystore, so the credential was not saved.'**
+  String get secretStoreUnavailableBody;
+
+  /// No description provided for @storageLastUsedNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Last used: now'**
+  String get storageLastUsedNow;
+
+  /// No description provided for @storageLastUsedMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'Last used: {minutes}m ago'**
+  String storageLastUsedMinutes(String minutes);
+
+  /// No description provided for @storageLastUsedHours.
+  ///
+  /// In en, this message translates to:
+  /// **'Last used: {hours}h ago'**
+  String storageLastUsedHours(String hours);
+
+  /// No description provided for @storageLastUsedDays.
+  ///
+  /// In en, this message translates to:
+  /// **'Last used: {days}d ago'**
+  String storageLastUsedDays(String days);
 }
 
 class _AppLocalizationsDelegate
