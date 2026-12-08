@@ -33,7 +33,8 @@ String? normalizeHttpHost(String raw) {
 }
 
 /// A completed (or failed) plugin HTTP request, exposed to plugins through the
-/// bridge snapshot under `httpResults` and read back with `httpResult(id)`.
+/// bridge as `__TODO_HTTP_RESULTS__` (the caller's own bucket only) and read
+/// back with `net.result(id)`.
 ///
 /// Plugin handlers run synchronously in QuickJS and cannot await. A request is
 /// therefore started by an intent and its outcome delivered on a later handler
@@ -41,6 +42,7 @@ String? normalizeHttpHost(String raw) {
 class HttpResult {
   const HttpResult({
     required this.requestId,
+    this.namespace = '',
     required this.ok,
     this.status,
     this.statusText,
@@ -52,6 +54,12 @@ class HttpResult {
   });
 
   final String requestId;
+
+  /// Owning plugin id. Results are stored under `namespace + requestId`, so two
+  /// plugins using the same request id never collide and neither can read,
+  /// cancel or consume the other's response. Never part of [toJson]: a plugin
+  /// only ever sees its own bucket.
+  final String namespace;
   final bool ok;
   final int? status;
   final String? statusText;
@@ -267,6 +275,23 @@ class HttpGateway {
   final Duration _timeout;
   final int _maxResponseBytes;
 
+  /// Separator between the owning namespace and the request id in the internal
+  /// result key. A NUL byte can never appear in a plugin id or request id, so
+  /// the key is unambiguous.
+  static const String keySeparator = '\u0000';
+
+  /// Internal storage key for a (namespace, requestId) pair. An empty namespace
+  /// (host-initiated traffic) keeps the bare request id.
+  static String scopedKey(String namespace, String requestId) =>
+      namespace.isEmpty ? requestId : '$namespace$keySeparator$requestId';
+
+  /// Splits an internal key back into its namespace and caller-facing id.
+  static (String, String) splitKey(String key) {
+    final index = key.indexOf(keySeparator);
+    if (index < 0) return ('', key);
+    return (key.substring(0, index), key.substring(index + 1));
+  }
+
   /// Hosts permitted by the allow-list. Empty means "no host restriction"
   /// (HTTPS is still required). Updated at runtime from the settings page;
   /// normalized to lowercase and deduplicated on write.
@@ -291,9 +316,15 @@ class HttpGateway {
     if (_enabled == value) return;
     _enabled = value;
     if (!value) {
-      for (final id in List<String>.from(_inFlight)) {
-        _transport.cancel(id);
-        _finish(HttpResult(requestId: id, ok: false, error: 'gateway disabled'));
+      for (final key in List<String>.from(_inFlight)) {
+        _transport.cancel(key);
+        final (namespace, id) = splitKey(key);
+        _finish(key, HttpResult(
+          requestId: id,
+          namespace: namespace,
+          ok: false,
+          error: 'gateway disabled',
+        ));
       }
     }
   }
@@ -303,9 +334,17 @@ class HttpGateway {
   final StreamController<HttpResult> _results =
       StreamController<HttpResult>.broadcast();
 
-  /// Completed request results keyed by request id; mirrored into the plugin
-  /// snapshot so handlers can read them synchronously on a later call.
+  /// Completed request results keyed by their internal (namespaced) key. Host
+  /// view only: plugins receive their own bucket through [resultsFor].
   Map<String, HttpResult> get latest => Map.unmodifiable(_latest);
+
+  /// Completed results owned by [namespace], keyed by the caller-facing request
+  /// id. This is the only map a plugin may observe.
+  Map<String, HttpResult> resultsFor(String namespace) => <String, HttpResult>{
+        for (final entry in _latest.entries)
+          if (splitKey(entry.key).$1 == namespace)
+            splitKey(entry.key).$2: entry.value,
+      };
 
   Stream<HttpResult> get results => _results.stream;
 
@@ -329,8 +368,13 @@ class HttpGateway {
   /// delivered via [results] and stored in [latest]. The returned future only
   /// completes when the response does — callers (the intent applier) must not
   /// await it inside a plugin handler, they fire it and forget it.
+  ///
+  /// [namespace] is the owning plugin id: the result, its cancellation and its
+  /// consumption are all scoped to it, so a plugin can never reach another
+  /// plugin's response.
   Future<HttpResult> request({
     required String requestId,
+    String namespace = '',
     required String url,
     String method = 'GET',
     Map<String, String> headers = const <String, String>{},
@@ -341,22 +385,38 @@ class HttpGateway {
     bool followRedirects = true,
     bool binary = false,
   }) async {
+    final key = scopedKey(namespace, requestId);
     if (!_enabled) {
-      return _finish(HttpResult(requestId: requestId, ok: false, error: 'network gateway disabled'));
+      return _finish(key, HttpResult(
+        requestId: requestId,
+        namespace: namespace,
+        ok: false,
+        error: 'network gateway disabled',
+      ));
     }
     final reason = validateUrl(url);
     if (reason != null) {
-      return _finish(HttpResult(requestId: requestId, ok: false, error: reason));
+      return _finish(key, HttpResult(
+        requestId: requestId,
+        namespace: namespace,
+        ok: false,
+        error: reason,
+      ));
     }
     final uri = Uri.parse(url);
-    if (_inFlight.contains(requestId)) {
-      return _finish(HttpResult(requestId: requestId, ok: false, error: 'duplicate requestId'));
+    if (_inFlight.contains(key)) {
+      return _finish(key, HttpResult(
+        requestId: requestId,
+        namespace: namespace,
+        ok: false,
+        error: 'duplicate requestId',
+      ));
     }
-    _inFlight.add(requestId);
+    _inFlight.add(key);
     final limit = maxResponseBytes ?? _maxResponseBytes;
     try {
       final response = await _transport.send(HttpRequest(
-        requestId: requestId,
+        requestId: key,
         uri: uri,
         method: method,
         headers: headers,
@@ -370,8 +430,9 @@ class HttpGateway {
       final raw = response.bodyBytes ?? utf8.encode(response.body);
       final truncated = raw.length > limit;
       final bytes = truncated ? raw.sublist(0, limit) : raw;
-      return _finish(HttpResult(
+      return _finish(key, HttpResult(
         requestId: requestId,
+        namespace: namespace,
         ok: ok,
         status: status,
         statusText: response.statusText,
@@ -382,9 +443,14 @@ class HttpGateway {
         error: ok ? null : 'http status $status',
       ));
     } catch (e) {
-      return _finish(HttpResult(requestId: requestId, ok: false, error: 'request failed: $e'));
+      return _finish(key, HttpResult(
+        requestId: requestId,
+        namespace: namespace,
+        ok: false,
+        error: 'request failed: $e',
+      ));
     } finally {
-      _inFlight.remove(requestId);
+      _inFlight.remove(key);
     }
   }
 
@@ -397,30 +463,47 @@ class HttpGateway {
   /// or is aborted.
   Stream<String> stream({
     required String requestId,
+    String namespace = '',
     required String url,
     String method = 'GET',
     Map<String, String> headers = const <String, String>{},
     String? body,
   }) async* {
+    final key = scopedKey(namespace, requestId);
     if (!_enabled) {
-      _finish(HttpResult(requestId: requestId, ok: false, error: 'network gateway disabled'));
+      _finish(key, HttpResult(
+        requestId: requestId,
+        namespace: namespace,
+        ok: false,
+        error: 'network gateway disabled',
+      ));
       return;
     }
     final reason = validateUrl(url);
     if (reason != null) {
-      _finish(HttpResult(requestId: requestId, ok: false, error: reason));
+      _finish(key, HttpResult(
+        requestId: requestId,
+        namespace: namespace,
+        ok: false,
+        error: reason,
+      ));
       return;
     }
-    if (_inFlight.contains(requestId)) {
-      _finish(HttpResult(requestId: requestId, ok: false, error: 'duplicate requestId'));
+    if (_inFlight.contains(key)) {
+      _finish(key, HttpResult(
+        requestId: requestId,
+        namespace: namespace,
+        ok: false,
+        error: 'duplicate requestId',
+      ));
       return;
     }
-    _inFlight.add(requestId);
+    _inFlight.add(key);
     var total = 0;
     var status = 200;
     try {
       final req = HttpRequest(
-        requestId: requestId,
+        requestId: key,
         uri: Uri.parse(url),
         method: method,
         headers: headers,
@@ -432,35 +515,62 @@ class HttpGateway {
       await for (final chunk in _transport.stream(req)) {
         total += chunk.length;
         if (total > _maxResponseBytes) {
-          _finish(HttpResult(requestId: requestId, ok: false, error: 'response too large'));
+          _finish(key, HttpResult(
+            requestId: requestId,
+            namespace: namespace,
+            ok: false,
+            error: 'response too large',
+          ));
           return;
         }
         yield chunk;
       }
-      _finish(HttpResult(requestId: requestId, ok: true, status: status, body: 'stream complete'));
+      _finish(key, HttpResult(
+        requestId: requestId,
+        namespace: namespace,
+        ok: true,
+        status: status,
+        body: 'stream complete',
+      ));
     } catch (e) {
-      _finish(HttpResult(requestId: requestId, ok: false, error: 'stream failed: $e'));
+      _finish(key, HttpResult(
+        requestId: requestId,
+        namespace: namespace,
+        ok: false,
+        error: 'stream failed: $e',
+      ));
     } finally {
-      _inFlight.remove(requestId);
+      _inFlight.remove(key);
     }
   }
 
-  /// Aborts one in-flight request by id.
-  void cancel(String requestId) {
-    if (!_inFlight.contains(requestId)) return;
-    _transport.cancel(requestId);
-    _inFlight.remove(requestId);
-    _finish(HttpResult(requestId: requestId, ok: false, error: 'cancelled'));
+  /// Aborts one in-flight request owned by [namespace].
+  void cancel(String requestId, {String namespace = ''}) =>
+      _cancelKey(scopedKey(namespace, requestId));
+
+  void _cancelKey(String key) {
+    if (!_inFlight.contains(key)) return;
+    _transport.cancel(key);
+    _inFlight.remove(key);
+    final (namespace, id) = splitKey(key);
+    _finish(key, HttpResult(
+      requestId: id,
+      namespace: namespace,
+      ok: false,
+      error: 'cancelled',
+    ));
   }
 
-  HttpResult _finish(HttpResult result) {
-    _latest[result.requestId] = result;
+  HttpResult _finish(String key, HttpResult result) {
+    _latest[key] = result;
     if (!_results.isClosed) _results.add(result);
     return result;
   }
 
-  /// Consumes a stored result so a later handler cannot replay it.
-  bool consume(String requestId) => _latest.remove(requestId) != null;
+  /// Consumes a stored result owned by [namespace] so a later handler cannot
+  /// replay it. A plugin cannot consume another plugin's result.
+  bool consume(String requestId, {String namespace = ''}) =>
+      _latest.remove(scopedKey(namespace, requestId)) != null;
 
   void dispose() {
     cancelAll();
@@ -468,8 +578,16 @@ class HttpGateway {
   }
 
   void cancelAll() {
-    for (final id in List<String>.from(_inFlight)) {
-      cancel(id);
+    for (final key in List<String>.from(_inFlight)) {
+      _cancelKey(key);
+    }
+  }
+
+  /// Aborts every in-flight request owned by [namespace]. A plugin's
+  /// `net.cancelAll()` therefore never touches another plugin's traffic.
+  void cancelNamespace(String namespace) {
+    for (final key in List<String>.from(_inFlight)) {
+      if (splitKey(key).$1 == namespace) _cancelKey(key);
     }
   }
 }

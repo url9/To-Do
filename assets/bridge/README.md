@@ -181,7 +181,7 @@ synchronous and crash-safe: a plugin never calls Dart directly. It reads a
 snapshot and records **intents** that the host validates and applies after the
 handler returns. A throwing or malformed plugin cannot corrupt host state.
 
-## Host API — `require('todo')` (v3.4)
+## Host API — `require('todo')` (v3.5)
 
 `require('todo')` always returns the bridge object (in a plain script it is an
 empty stub; the host injects the real bridge before every handler call).
@@ -214,7 +214,7 @@ returns; each returns `{ op, ok: true }`.
 | `job` | `start`, `status`, `list`, `cancel` (API 3.4; background steps) |
 | `notify` | `show`, `clear` (API 3.4) |
 
-The top-level `version` string is the host API version (`3.4.0`), on its own
+The top-level `version` string is the host API version (`3.5.0`), on its own
 semantic-version track independent of the app version.
 
 ### Tasks & lists (namespace `tasks` / `lists`)
@@ -303,9 +303,9 @@ module.exports.load = async function () {
 | `net.fetch(url, opts?)` | `Promise<Response>` / `netFetch` | One request. `opts`: `method`, `headers`, `body`. `Response`: `ok`, `status`, `body`, `text()`, `json()`. |
 | `net.batch(requests)` | `Promise<Response[]>` / many `netFetch` | Parallel requests, result in input order. Items are URL strings or `{ url, method?, headers?, body? }`. Capped by `kHandlerTimeout`. |
 | `net.stream(url, opts?)` | `AsyncIterable<string>` / `netStream` | Chunked/SSE stream; each `for await` step yields a decoded text chunk until done. |
-| `net.cancel(requestId)` | `{op,ok}` / `netCancel` | Abort one in-flight fetch/stream: rejects its Promise and closes its stream. |
-| `net.cancelAll()` | `{op,ok}` / `netCancelAll` | Abort all in-flight network work in this handler. |
-| `net.result(id)` / `net.results()` / `net.consume(id)` | read / `consumeHttp` | Inspect (and consume) completed two-phase results in the snapshot. |
+| `net.cancel(requestId)` | `{op,ok}` / `netCancel` | Abort one in-flight fetch/stream of **this plugin**: rejects its Promise and closes its stream. |
+| `net.cancelAll()` | `{op,ok}` / `netCancelAll` | Abort all in-flight network work **owned by this plugin**. |
+| `net.result(id)` / `net.results()` / `net.consume(id)` | read / `consumeHttp` | Inspect (and consume) this plugin's own completed two-phase results. |
 
 **Permissions stay welded to the gateway.** There is no bypass:
 
@@ -313,6 +313,14 @@ module.exports.load = async function () {
   trapped — QuickJS has no DOM, so `Image.src` / `<script>` cannot exist either.
 - JavaScript has no MethodChannel to reach the platform.
 - Native fetch/XHR polyfills are disabled at construction (`xhr:false`).
+
+**Results are per plugin (API 3.5).** Every request id is namespaced with the
+host-stamped caller id, so `net.result` / `net.results` only ever return the
+responses **this** plugin started, and `net.consume` / `net.cancel` /
+`net.cancelAll` cannot reach, replay or abort another plugin's traffic. Two
+plugins may use the same request id without colliding. The same isolation
+applies to `auth.result` / `auth.results` / `auth.consume`: an authorization
+code belongs to the plugin that started the flow.
 
 **Turning the Network Module off rejects every in-flight Promise** with
 `gateway disabled`, cancels all requests, and closes every stream: the sandbox
@@ -555,7 +563,9 @@ the bridge — no direct Dart or platform-channel access:
 3. The host parses `code`/`state`, matches `state` against the pending request
    (forged callbacks are discarded), stores the result in the snapshot.
 4. A later handler reads `todo.auth.result(requestId)` / `auth.results()` and
-   calls `todo.auth.consume(requestId)` so the code cannot be replayed.
+   calls `todo.auth.consume(requestId)` so the code cannot be replayed. Since
+   API 3.5 a result is owned by the plugin that started the flow: another
+   plugin can neither read nor consume it.
 
 OAuth uses the system browser and is not part of the HTTP gateway; disabling
 the Network Module does not cancel a browser flow already in progress, but

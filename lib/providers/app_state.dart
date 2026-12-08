@@ -254,6 +254,7 @@ class AppState extends ChangeNotifier {
 
     final result = await _httpGateway.request(
       requestId: '${spec['requestId']}',
+      namespace: pluginId,
       url: '${spec['url']}',
       method: '${spec['method'] ?? 'GET'}',
       headers: headers,
@@ -388,6 +389,7 @@ class AppState extends ChangeNotifier {
     final body = args['body'];
     final result = await _httpGateway.request(
       requestId: 'remote_${DateTime.now().microsecondsSinceEpoch}',
+      namespace: pluginId,
       url: uri.toString(),
       method: '${args['method'] ?? (body == null ? 'GET' : 'POST')}',
       headers: headers,
@@ -431,6 +433,7 @@ class AppState extends ChangeNotifier {
       if (url == null) return <String, dynamic>{'ok': false, 'error': 'missing url'};
       final result = await _httpGateway.request(
         requestId: 'job_${DateTime.now().microsecondsSinceEpoch}',
+        namespace: pluginId,
         url: url,
         method: '${step['method'] ?? 'POST'}',
         headers: (step['headers'] as Map?)?.map(
@@ -482,6 +485,7 @@ class AppState extends ChangeNotifier {
         <String, String>{};
     return _httpGateway.stream(
       requestId: '${spec['requestId']}',
+      namespace: '${spec['__pluginId'] ?? ''}',
       url: '${spec['url']}',
       method: '${spec['method'] ?? 'GET'}',
       headers: headers,
@@ -1584,11 +1588,17 @@ class AppState extends ChangeNotifier {
             entry.key: entry.value.toJson(),
         },
         // Completed plugin HTTP results keyed by request id. A plugin reads a
-        // response back on a later handler call via httpResult(requestId).
+        // response back on a later handler call via net.result(requestId).
         'httpResults': <String, dynamic>{
           for (final entry in _httpGateway.latest.entries)
-            entry.key: entry.value.toJson(),
+            entry.value.requestId: entry.value.toJson(),
         },
+        // Owner-scoped views of the two result tables above. PluginRuntime
+        // strips `oauthResults`/`httpResults` and injects only the caller's
+        // bucket from these maps, so a response body or an authorization code
+        // can never be read by another plugin.
+        'oauthResultsByPlugin': _oauthResultsByPlugin(),
+        'httpResultsByPlugin': _httpResultsByPlugin(),
         // Full per-plugin storage. PluginRuntime strips this map and injects
         // only the calling plugin's own document, so no plugin sees another's.
         'pluginStorage': <String, dynamic>{
@@ -1626,6 +1636,28 @@ class AppState extends ChangeNotifier {
             entry.key: List<String>.from(entry.value),
         },
       };
+
+  /// Gateway results grouped by owning plugin id and keyed by the request id
+  /// the plugin used. This is the map PluginRuntime slices per caller.
+  Map<String, dynamic> _httpResultsByPlugin() {
+    final out = <String, Map<String, dynamic>>{};
+    for (final result in _httpGateway.latest.values) {
+      out.putIfAbsent(result.namespace, () => <String, dynamic>{})[result.requestId] =
+          result.toJson();
+    }
+    return out;
+  }
+
+  /// OAuth results grouped by owning plugin id (host-initiated flows land in
+  /// the empty bucket, which no plugin can see).
+  Map<String, dynamic> _oauthResultsByPlugin() {
+    final out = <String, Map<String, dynamic>>{};
+    for (final result in _oauthFlow.latest.values) {
+      out.putIfAbsent(result.pluginId ?? '', () => <String, dynamic>{})[result.requestId] =
+          result.toJson();
+    }
+    return out;
+  }
 
   /// Executes a plugin intent against the real state.
   ///
@@ -1874,12 +1906,14 @@ class AppState extends ChangeNotifier {
 
   /// OAuth / deep-link capability. `startOAuth` opens the system browser;
   /// `consumeOAuth` removes a stored result after a plugin read it so a code
-  /// cannot be replayed.
+  /// cannot be replayed. The owner is the host-stamped caller id, so an
+  /// authorization code can never be read or consumed by another plugin.
   Future<bool> _applyOAuthIntent(String op, Map<String, dynamic> args) async {
+    final pluginId = args['__pluginId'] as String? ?? '';
     if (op == 'consumeOAuth') {
       final id = args['requestId'] as String?;
       if (id == null) return false;
-      return _oauthFlow.consume(id);
+      return _oauthFlow.consume(id, pluginId: pluginId);
     }
     final clientId = args['clientId'] as String?;
     final authUrl = args['authUrl'] as String?;
@@ -1892,7 +1926,7 @@ class AppState extends ChangeNotifier {
       redirectPath: args['redirectPath'] as String?,
       state: args['state'] as String?,
       scope: args['scope'] as String?,
-      pluginId: args['pluginId'] as String?,
+      pluginId: pluginId.isEmpty ? null : pluginId,
       extraParams: (args['extraParams'] as Map?)?.map(
             (key, value) => MapEntry(key.toString(), value.toString()),
           ) ??
@@ -1903,22 +1937,27 @@ class AppState extends ChangeNotifier {
 
   /// Controlled network gateway. `httpRequest` fires an asynchronous request
   /// (never awaited inside the synchronous JS handler); its result lands in the
-  /// snapshot for a later handler call. `consumeHttp` removes a stored result
-  /// so it cannot be replayed.
+  /// caller's own bucket for a later handler call. `consumeHttp` removes a
+  /// stored result so it cannot be replayed.
+  ///
+  /// Every operation is scoped to the host-stamped caller id: a plugin can only
+  /// read, cancel and consume its own requests, and two plugins may reuse the
+  /// same request id without colliding.
   Future<bool> _applyHttpIntent(String op, Map<String, dynamic> args) async {
+    final pluginId = args['__pluginId'] as String? ?? '';
     if (op == 'consumeHttp') {
       final id = args['requestId'] as String?;
       if (id == null) return false;
-      return _httpGateway.consume(id);
+      return _httpGateway.consume(id, namespace: pluginId);
     }
     if (op == 'netCancelAll') {
-      _httpGateway.cancelAll();
+      _httpGateway.cancelNamespace(pluginId);
       return true;
     }
     if (op == 'netCancel') {
       final id = args['requestId'] as String?;
       if (id == null) return false;
-      _httpGateway.cancel(id);
+      _httpGateway.cancel(id, namespace: pluginId);
       return true;
     }
     final requestId = args['requestId'] as String?;
@@ -1933,6 +1972,7 @@ class AppState extends ChangeNotifier {
     // mirrored into the snapshot. Awaiting here would block the JS handler.
     unawaited(_httpGateway.request(
       requestId: requestId,
+      namespace: pluginId,
       url: url,
       method: args['method'] as String? ?? 'GET',
       headers: (args['headers'] as Map?)?.map(

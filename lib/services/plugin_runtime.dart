@@ -206,13 +206,29 @@ class PluginRuntime {
       final ownSecretNames = allSecretNames is Map && allSecretNames[pluginId] is List
           ? List<dynamic>.from(allSecretNames[pluginId] as List)
           : <dynamic>[];
+      // Completed HTTP responses and OAuth results are owner-scoped too. The
+      // shared tables (and their per-owner indexes) are stripped from the
+      // sandbox snapshot; only the caller's own bucket is injected, so a
+      // response body or an authorization code can never cross plugins.
+      final allHttp = snapshot['httpResultsByPlugin'];
+      final ownHttpResults = allHttp is Map && allHttp[pluginId] is Map
+          ? Map<String, dynamic>.from(allHttp[pluginId] as Map)
+          : <String, dynamic>{};
+      final allOauth = snapshot['oauthResultsByPlugin'];
+      final ownOauthResults = allOauth is Map && allOauth[pluginId] is Map
+          ? Map<String, dynamic>.from(allOauth[pluginId] as Map)
+          : <String, dynamic>{};
       final sandboxSnapshot = Map<String, dynamic>.from(snapshot)
         ..remove('pluginStorage')
         ..remove('pluginCache')
         ..remove('storage')
         ..remove('jobs')
         ..remove('files')
-        ..remove('secretNames');
+        ..remove('secretNames')
+        ..remove('httpResults')
+        ..remove('httpResultsByPlugin')
+        ..remove('oauthResults')
+        ..remove('oauthResultsByPlugin');
 
       final snapshotLiteral = jsonEncode(jsonEncode(sandboxSnapshot));
       // Single-encoded on purpose: storage.get()/cacheGet() expect a plain
@@ -224,6 +240,8 @@ class PluginRuntime {
       final jobsLiteral = jsonEncode(ownJobs);
       final filesLiteral = jsonEncode(ownFiles);
       final secretsLiteral = jsonEncode(ownSecretNames);
+      final httpResultsLiteral = jsonEncode(ownHttpResults);
+      final oauthResultsLiteral = jsonEncode(ownOauthResults);
       final pluginIdLiteral = jsonEncode(pluginId);
       final payloadLiteral = jsonEncode(jsonEncode(payload));
 
@@ -236,6 +254,8 @@ var __TODO_STORAGE_INFO__ = $storageInfoLiteral;
 var __TODO_JOBS__ = $jobsLiteral;
 var __TODO_FILES__ = $filesLiteral;
 var __TODO_SECRETS__ = $secretsLiteral;
+var __TODO_HTTP_RESULTS__ = $httpResultsLiteral;
+var __TODO_OAUTH_RESULTS__ = $oauthResultsLiteral;
 var __TODO_INTENTS__ = [];
 // Fresh async state each invoke: a failed handler must never inherit the
 // previous plugin's result. The shim's guarded initializer sees this defined.

@@ -9,12 +9,18 @@ class OAuthResult {
   const OAuthResult({
     required this.requestId,
     required this.state,
+    this.pluginId,
     this.code,
     this.error,
   });
 
   final String requestId;
   final String state;
+
+  /// Plugin that started the flow (host-stamped). A plugin can only read and
+  /// consume results it owns, so an authorization code can never leak across
+  /// plugins. Null for host-initiated flows.
+  final String? pluginId;
   final String? code;
   final String? error;
 
@@ -153,6 +159,7 @@ class OAuthFlow {
     final result = OAuthResult(
       requestId: requestId,
       state: state,
+      pluginId: pending.pluginId,
       code: parsed.code,
       error: parsed.error,
     );
@@ -161,9 +168,24 @@ class OAuthFlow {
     if (!_results.isClosed) _results.add(result);
   }
 
-  /// Clears a stored result once a plugin has consumed it, so a code cannot be
-  /// replayed by a later handler call.
-  bool consume(String requestId) => latest.remove(requestId) != null;
+  /// Clears a stored result once its owner has consumed it, so a code cannot be
+  /// replayed by a later handler call. When [pluginId] is given (always the
+  /// case for bridge traffic) a result owned by another plugin is refused.
+  bool consume(String requestId, {String? pluginId}) {
+    final result = latest[requestId];
+    if (result == null) return false;
+    if (pluginId != null && pluginId.isNotEmpty && result.pluginId != pluginId) {
+      return false;
+    }
+    latest.remove(requestId);
+    return true;
+  }
+
+  /// Stored results owned by [pluginId], keyed by request id.
+  Map<String, OAuthResult> resultsFor(String pluginId) => <String, OAuthResult>{
+        for (final entry in latest.entries)
+          if (entry.value.pluginId == pluginId) entry.key: entry.value,
+      };
 
   void dispose() {
     _callbackSub?.cancel();

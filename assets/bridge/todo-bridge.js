@@ -24,6 +24,10 @@
  * `net.fetch` binary bodies / response headers / per-request timeouts,
  * `fs` file handles (bytes stay on the host), `job` background step chains,
  * `notify` host notifications, and a `cache` alias for the second document.
+ * API 3.5 closes a cross-plugin leak: completed HTTP responses and OAuth
+ * results are no longer part of the shared snapshot — the host injects only the
+ * caller's own bucket (__TODO_HTTP_RESULTS__ / __TODO_OAUTH_RESULTS__), and
+ * consume/cancel are scoped to the calling plugin.
  */
 (function (global) {
   if (typeof global.__TODO_INTENTS__ === 'undefined') global.__TODO_INTENTS__ = [];
@@ -68,6 +72,15 @@
   function ownSecretNames() {
     return (typeof __TODO_SECRETS__ === 'object' && __TODO_SECRETS__ instanceof Array) ? __TODO_SECRETS__ : [];
   }
+  // Completed HTTP responses and OAuth results are injected per caller as well
+  // (API 3.5). The shared tables are stripped from __TODO_SNAPSHOT__, so a
+  // plugin can only ever read the requests and authorization codes it started.
+  function ownHttpResults() {
+    return (typeof __TODO_HTTP_RESULTS__ === 'object' && __TODO_HTTP_RESULTS__) ? __TODO_HTTP_RESULTS__ : {};
+  }
+  function ownOauthResults() {
+    return (typeof __TODO_OAUTH_RESULTS__ === 'object' && __TODO_OAUTH_RESULTS__) ? __TODO_OAUTH_RESULTS__ : {};
+  }
   function callHost(method, args) {
     if (typeof __todoCall !== 'function') {
       return Promise.reject(new Error('host call unavailable'));
@@ -100,8 +113,8 @@
     // storage; 3.2 makes contributions dynamic; 3.3 adds cache docs, quota
     // info and a privileged storage.admin surface; 3.4 adds secrets/remotes,
     // crypto, binary net, fs handles, jobs, notifications and cache (all
-    // non-breaking).
-    version: '3.4.0',
+    // non-breaking); 3.5 scopes HTTP results and OAuth results per plugin.
+    version: '3.5.0',
 
     // ---- Tasks ------------------------------------------------------------
     tasks: {
@@ -227,12 +240,12 @@
         return { next: function () { return Promise.resolve({ done: true }); } };
       },
       result: function (requestId) {
-        var all = snapshot().httpResults || {};
-        return clone(all[requestId] || null);
+        return clone(ownHttpResults()[requestId] || null);
       },
-      results: function () { return clone(snapshot().httpResults || {}); },
+      results: function () { return clone(ownHttpResults()); },
       consume: function (requestId) { return intent('consumeHttp', { requestId: requestId }); },
       // Abort in-flight work (also drives the gateway via netCancel intent).
+      // Scoped to this plugin: another plugin's requests are never touched.
       cancel: function (requestId) {
         if (typeof __todoCancel === 'function') __todoCancel(requestId);
         return intent('netCancel', { requestId: requestId });
@@ -247,10 +260,9 @@
     auth: {
       authorize: function (spec) { return intent('startOAuth', spec || {}); },
       result: function (requestId) {
-        var all = snapshot().oauthResults || {};
-        return clone(all[requestId] || null);
+        return clone(ownOauthResults()[requestId] || null);
       },
-      results: function () { return clone(snapshot().oauthResults || {}); },
+      results: function () { return clone(ownOauthResults()); },
       consume: function (requestId) { return intent('consumeOAuth', { requestId: requestId }); }
     },
 

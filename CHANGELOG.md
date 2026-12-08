@@ -5,6 +5,28 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.0] - 2026-12-08
+
+### Fixed (Bridge API 3.5.0, non-breaking)
+
+- **HTTP results are isolated per plugin (cross-plugin privacy leak).**
+  Completed gateway responses used to live in one shared snapshot table
+  (`httpResults`), and `PluginRuntime` stripped every other per-plugin map
+  except that one — so any plugin with the Network Module on could read
+  another plugin's response bodies (up to 8 MiB each) with a single
+  `net.results()` call, including `net.remote` traffic such as ima note
+  contents and knowledge-base search results. Request ids are now namespaced
+  by the host-stamped caller id: results are injected per plugin as
+  `__TODO_HTTP_RESULTS__`, the shared table never reaches the sandbox, and
+  `net.consume` / `net.cancel` / `net.cancelAll` only ever touch the caller's
+  own requests. Two plugins may now also reuse the same request id.
+- **OAuth results are isolated per plugin (same leak class).** An
+  authorization code is now owned by the plugin that started the flow
+  (host-stamped, a forged `pluginId` in the intent is ignored), injected per
+  plugin as `__TODO_OAUTH_RESULTS__`, and `auth.consume` refuses a result owned
+  by another plugin.
+- Application version advances to 0.17.0; Bridge API advances 3.4.0 → 3.5.0.
+
 ## [0.16.0] - 2026-12-07
 
 ### Added (Bridge API 3.4.0, non-breaking)

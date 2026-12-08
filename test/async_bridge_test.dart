@@ -71,7 +71,7 @@ void main() {
         }));
       ''');
       final value = jsonDecode(out) as Map<String, dynamic>;
-      expect(value['version'], '3.4.0');
+      expect(value['version'], '3.5.0');
       expect(value['flat'], 'undefined', reason: 'flat API must be gone in v3');
       expect(value['tasksAll'], 'function');
       expect(value['netFetch'], 'function');
@@ -261,13 +261,16 @@ void main() {
     });
 
     test('all network bypasses throw', () {
+      // The traps are declared as top-level bindings by the shim. In `node -e`
+      // a `var` does not shadow `globalThis`, and Node ships a real global
+      // WebSocket, so the identifiers are referenced directly here.
       final out = runNode('''
         var names = ['XMLHttpRequest', 'WebSocket', 'EventSource'];
+        var ctors = [XMLHttpRequest, WebSocket, EventSource];
         var threw = [];
         for (var i = 0; i < names.length; i++) {
           try {
-            var Ctor = globalThis[names[i]];
-            new Ctor('https://evil.example.com');
+            new ctors[i]('https://evil.example.com');
           } catch (e) { threw.push(names[i]); }
         }
         try { navigator.sendBeacon('https://evil.example.com', 'x'); }
