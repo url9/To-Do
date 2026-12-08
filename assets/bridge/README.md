@@ -211,7 +211,7 @@ returns; each returns `{ op, ok: true }`.
 | `secrets` | `set`, `remove`, `list`, `has` (API 3.4; write-only, keystore) |
 | `crypto` | `hmac`, `digest` (API 3.4; SHA-1 / HMAC-SHA1) |
 | `fs` | `pick`, `info`, `read`, `temp`, `remove` (API 3.4; file handles) |
-| `job` | `start`, `status`, `list`, `cancel` (API 3.4; background steps) |
+| `job` | `start`, `status`, `list`, `cancel` (API 3.4; background steps, envelope-aware success in API 3.5) |
 | `notify` | `show`, `clear` (API 3.4) |
 
 The top-level `version` string is the host API version (`3.5.0`), on its own
@@ -512,10 +512,13 @@ handler budget:
 const { id } = await todo.job.start({
   id: 'kb-upload-1',
   steps: [
-    { kind: 'request', remote: 'ima', path: 'openapi/wiki/v1/create_media', body: {...} },
+    {
+      kind: 'request', remote: 'ima', path: 'openapi/wiki/v1/create_media', body: {...},
+      okWhen: { path: 'code', equals: 0 }
+    },
     { kind: 'request', remote: 'ima', path: 'openapi/wiki/v1/add_knowledge', body: {...} }
   ],
-  retry: { max: 3, codes: [110010, 110021], backoffMs: 2000 }
+  retry: { max: 3, codes: [429, 503], bodyCodes: [110010, 110021], bodyPath: 'code', backoffMs: 2000 }
 });
 // later invocation:
 todo.job.status(id);   // { status, step, total, results, error }
@@ -525,6 +528,26 @@ todo.job.cancel(id);
 
 State is mirrored into the snapshot per plugin; jobs are not persisted across
 app restarts.
+
+#### Envelope-aware success (API 3.5)
+
+An HTTP 2xx is not automatically a success. Many APIs answer `200 OK` with an
+error envelope (`{"code":110021,"msg":"throttled"}`), so a step may judge the
+decoded JSON body itself:
+
+| Field | Where | Meaning |
+| --- | --- | --- |
+| `okWhen: { path, equals }` | step | The step only succeeds when the value at the dotted `path` inside the decoded body equals `equals`. Omit `equals` and the path must merely resolve to a non-null value. |
+| `retry.bodyCodes` | job | Envelope codes that make a failed step retryable, in addition to `retry.codes` (HTTP statuses). |
+| `retry.bodyPath` | job | Dotted path of the envelope code. Default `code`. |
+| `code` | result | The resolved envelope code, exposed on every step result (omitted when the body has no numeric code there). |
+
+Paths are dotted and support list indices (`data.list.0.id`). A step is
+retried while the attempt budget (`retry.max`) allows and either its HTTP
+`status` is in `retry.codes` or its envelope `code` is in `retry.bodyCodes`;
+the exposed `code` lets the plugin report the real failure reason. A body that
+is not JSON is simply never envelope-judged — `okWhen` then fails the step and
+`retry.bodyCodes` has nothing to match.
 
 ### Notifications (API 3.4)
 

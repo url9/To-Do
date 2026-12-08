@@ -25,6 +25,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (host-stamped, a forged `pluginId` in the intent is ignored), injected per
   plugin as `__TODO_OAUTH_RESULTS__`, and `auth.consume` refuses a result owned
   by another plugin.
+- **Job steps are judged by the response envelope, not only by HTTP status.**
+  A job step used to count as successful whenever the transport reported a
+  non-error status, so an API that answers `200 OK` with an error envelope
+  (`{"code":110021,"msg":"throttled"}`) advanced the chain and the job ended
+  `done` while the upload had in fact been rejected. A step may now declare
+  `okWhen: { path, equals }` to judge the decoded JSON body (dotted paths,
+  list indices; omit `equals` to require only a non-null value), a job may
+  declare `retry.bodyCodes` and `retry.bodyPath` (default `code`) to retry on
+  an envelope code in addition to `retry.codes` HTTP statuses, and the
+  resolved code is exposed as `code` on every step result. A body that is not
+  JSON is never envelope-judged.
 - Application version advances to 0.17.0; Bridge API advances 3.4.0 → 3.5.0.
 
 ## [0.16.0] - 2026-12-07
