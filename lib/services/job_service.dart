@@ -27,6 +27,10 @@ typedef JobUpdate = void Function(
 /// response envelope (e.g. ima returns HTTP 200 with `{"code":110021}` when it
 /// throttles), and `retry.bodyCodes` retries on an envelope code instead of an
 /// HTTP status. The resolved envelope code is exposed on every step result.
+///
+/// Job metadata survives a restart: the host persists [exportState] and feeds
+/// it back through [restore], where a job that was still running comes back as
+/// `interrupted` and can be continued with [resume].
 class JobService {
   JobService({required JobStepRunner runStep, this.onUpdate})
       : _runStep = runStep;
@@ -35,6 +39,15 @@ class JobService {
   final JobUpdate? onUpdate;
 
   static const int maxSteps = 32;
+
+  /// Result keys worth persisting. Step bodies are deliberately dropped: a
+  /// response body can be megabytes and may contain user content.
+  static const List<String> _persistedResultKeys = <String>[
+    'ok',
+    'status',
+    'code',
+    'error',
+  ];
 
   final Map<String, Map<String, Map<String, dynamic>>> _jobs =
       <String, Map<String, Map<String, dynamic>>>{};
@@ -75,6 +88,42 @@ class JobService {
     return <String, dynamic>{'id': jobId, 'total': steps.length};
   }
 
+  /// Continues a job that is not running: the plugin re-supplies the step
+  /// specs (the host never persists them, they may carry headers and bodies)
+  /// and the chain resumes after the steps that already succeeded. The step
+  /// that failed is re-run, and so is a step that was still in flight when the
+  /// app died (it left no result).
+  Future<Map<String, dynamic>> resume(
+    String pluginId,
+    String jobId,
+    Map<String, dynamic> spec,
+  ) async {
+    final job = _bucket(pluginId)[jobId];
+    if (job == null) return <String, dynamic>{'error': 'unknown job id'};
+    final status = '${job['status']}';
+    if (status == 'running') return <String, dynamic>{'error': 'job is running'};
+    if (status == 'done') return <String, dynamic>{'error': 'job already finished'};
+
+    final steps = _parseSteps(spec);
+    if (steps.length > maxSteps) return <String, dynamic>{'error': 'too many steps'};
+    final results = job['results'] as List;
+    final last = results.isEmpty ? null : results.last;
+    if (last is Map && last['ok'] != true) results.removeLast();
+    final completed = results.length;
+    if (steps.length <= completed) {
+      return <String, dynamic>{'error': 'step count mismatch'};
+    }
+
+    final retry = Map<String, dynamic>.from(spec['retry'] as Map? ?? const <String, dynamic>{});
+    _cancelled.remove(_cancelKey(pluginId, jobId));
+    job['status'] = 'running';
+    job['error'] = null;
+    job['total'] = steps.length;
+    _touch(pluginId, job);
+    unawaited(_run(pluginId, job, steps, retry, startAt: completed));
+    return <String, dynamic>{'id': jobId, 'total': steps.length, 'resumeFrom': completed};
+  }
+
   static List<Map<String, dynamic>> _parseSteps(Map<String, dynamic> spec) =>
       (spec['steps'] as List? ?? const <dynamic>[])
           .whereType<Map>()
@@ -85,12 +134,13 @@ class JobService {
     String pluginId,
     Map<String, dynamic> job,
     List<Map<String, dynamic>> steps,
-    Map<String, dynamic> retry,
-  ) async {
+    Map<String, dynamic> retry, {
+    int startAt = 0,
+  }) async {
     final jobId = job['id'] as String;
-    for (var i = 0; i < steps.length; i++) {
+    for (var i = startAt; i < steps.length; i++) {
       if (_isCancelled(pluginId, jobId)) {
-        _finish(job, 'cancelled');
+        _finish(pluginId, job, 'cancelled');
         return;
       }
       job['step'] = i;
@@ -98,17 +148,17 @@ class JobService {
 
       final result = await _runWithRetry(pluginId, jobId, steps[i], retry);
       if (_isCancelled(pluginId, jobId)) {
-        _finish(job, 'cancelled');
+        _finish(pluginId, job, 'cancelled');
         return;
       }
       (job['results'] as List).add(result);
       _touch(pluginId, job);
       if (result['ok'] != true) {
-        _finish(job, 'error', result['error']?.toString());
+        _finish(pluginId, job, 'error', result['error']?.toString());
         return;
       }
     }
-    _finish(job, 'done');
+    _finish(pluginId, job, 'done');
   }
 
   /// Runs one step, retrying while the failure is retryable and the attempt
@@ -242,10 +292,79 @@ class JobService {
     onUpdate?.call(pluginId, _copy(job));
   }
 
-  void _finish(Map<String, dynamic> job, String status, [String? error]) {
+  /// Terminal transition. Emits an update so the host persists the final
+  /// state and can surface the completion notification.
+  void _finish(
+    String pluginId,
+    Map<String, dynamic> job,
+    String status, [
+    String? error,
+  ]) {
     job['status'] = status;
     if (error != null) job['error'] = error;
-    job['updatedAt'] = DateTime.now().millisecondsSinceEpoch;
+    _touch(pluginId, job);
+  }
+
+  /// Serializable job metadata, keyed by plugin id then job id.
+  ///
+  /// Step specs are never persisted (they may carry headers, bodies and file
+  /// handles) and result bodies are dropped, so the document stays small and
+  /// holds no user payload.
+  Map<String, dynamic> exportState() => <String, dynamic>{
+        for (final entry in _jobs.entries)
+          entry.key: <String, dynamic>{
+            for (final job in entry.value.entries)
+              job.key: _persistable(job.value),
+          },
+      };
+
+  static Map<String, dynamic> _persistable(Map<String, dynamic> job) =>
+      <String, dynamic>{
+        'id': job['id'],
+        'status': job['status'],
+        'step': job['step'],
+        'total': job['total'],
+        'error': job['error'],
+        'updatedAt': job['updatedAt'],
+        'results': <Map<String, dynamic>>[
+          for (final result in (job['results'] as List))
+            if (result is Map) _persistableResult(Map<String, dynamic>.from(result)),
+        ],
+      };
+
+  static Map<String, dynamic> _persistableResult(Map<String, dynamic> result) =>
+      <String, dynamic>{
+        for (final key in _persistedResultKeys)
+          if (result[key] != null) key: result[key],
+      };
+
+  /// Rebuilds job state from a persisted document. A job that was still
+  /// running when the app died comes back as `interrupted`: its completed
+  /// results are kept and the plugin can continue it with [resume].
+  void restore(Map<String, dynamic> raw) {
+    _jobs.clear();
+    _cancelled.clear();
+    raw.forEach((pluginId, bucket) {
+      if (bucket is! Map) return;
+      final restored = <String, Map<String, dynamic>>{};
+      bucket.forEach((jobId, job) {
+        if (job is! Map) return;
+        final entry = Map<String, dynamic>.from(job);
+        entry['id'] = '${entry['id'] ?? jobId}';
+        entry['status'] = '${entry['status']}' == 'running'
+            ? 'interrupted'
+            : '${entry['status']}';
+        entry['step'] = (entry['step'] as num?)?.toInt() ?? 0;
+        entry['total'] = (entry['total'] as num?)?.toInt() ?? 0;
+        entry['updatedAt'] = (entry['updatedAt'] as num?)?.toInt() ?? 0;
+        entry['results'] = (entry['results'] as List? ?? const <dynamic>[])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        restored['$jobId'] = entry;
+      });
+      if (restored.isNotEmpty) _jobs[pluginId] = restored;
+    });
   }
 
   Map<String, dynamic> _copy(Map<String, dynamic> job) => <String, dynamic>{

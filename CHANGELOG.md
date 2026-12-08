@@ -50,6 +50,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`fs.read` only reads the requested range.** `offset`/`length` are served
   with `File.openRead(start, end)` instead of loading the whole file and
   slicing it, so probing a header of a large file stays cheap.
+- **Jobs survive a restart and can be resumed.** Job metadata is persisted in
+  its own document (`todo_jobs`, so a running chain never races the ordinary
+  state write) — but never the step specs (they may carry headers, bodies and
+  file handles) and never the result bodies, only `ok`/`status`/`code`/`error`.
+  A job that was still running when the app died comes back as `interrupted`,
+  and the new `job.resume(id, spec)` continues it after the steps that already
+  succeeded: the step that failed, or that was still in flight, is re-run.
+  Terminal transitions now emit an update, so the final state is persisted and
+  the completion notification is actually delivered (it never fired before).
 - Application version advances to 0.17.0; Bridge API advances 3.4.0 → 3.5.0.
 
 ## [0.16.0] - 2026-12-07

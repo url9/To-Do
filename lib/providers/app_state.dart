@@ -56,6 +56,7 @@ class PluginNotification {
 class AppState extends ChangeNotifier {
   AppState({
     StorageService? storage,
+    StorageService? jobStorage,
     PluginManager? pluginManager,
     OAuthFlow? oauthFlow,
     HttpGateway? httpGateway,
@@ -63,6 +64,7 @@ class AppState extends ChangeNotifier {
     PluginFileService? fileService,
     JobService? jobService,
   })  : _storage = storage ?? StorageService(),
+        _jobStorage = jobStorage ?? StorageService(key: 'todo_jobs'),
         _pluginManager = pluginManager ?? PluginManager(),
         _oauthFlow = oauthFlow ?? OAuthFlow(),
         _httpGateway = httpGateway ?? HttpGateway(),
@@ -75,6 +77,10 @@ class AppState extends ChangeNotifier {
   }
 
   final StorageService _storage;
+
+  /// Separate document for job metadata. Keeping it out of [persist] avoids a
+  /// write race between a long-running job and an ordinary state change.
+  final StorageService _jobStorage;
   final PluginManager _pluginManager;
   final Uuid _uuid = const Uuid();
 
@@ -337,6 +343,10 @@ class AppState extends ChangeNotifier {
         return <String, dynamic>{'removed': await _fileService.remove(pluginId, id)};
       case 'job.start':
         return _jobService.start(pluginId, args);
+      case 'job.resume':
+        final id = args['id'] as String?;
+        if (id == null) return <String, dynamic>{'error': 'missing job id'};
+        return _jobService.resume(pluginId, id, args);
       case 'remote.request':
         return _remoteRequest(pluginId, args);
       default:
@@ -489,6 +499,9 @@ class AppState extends ChangeNotifier {
 
   void _onJobUpdate(String pluginId, Map<String, dynamic> job) {
     notifyListeners();
+    // Keep the persisted document bounded and in step with the runner.
+    _jobService.prune();
+    unawaited(_persistJobs());
     if (job['status'] == 'done' || job['status'] == 'error') {
       _notifyController.add(PluginNotification(
         id: 'job:${job['id']}',
@@ -496,6 +509,29 @@ class AppState extends ChangeNotifier {
         body: '${job['step']}/${job['total']} steps',
       ));
     }
+  }
+
+  /// Writes job metadata to its own document. Never throws: a storage failure
+  /// must not break a running job.
+  Future<void> _persistJobs() async {
+    try {
+      await _jobStorage.save(<String, dynamic>{'jobs': _jobService.exportState()});
+    } catch (_) {}
+  }
+
+  /// Restores persisted job metadata. A job that was still running when the
+  /// app died comes back as `interrupted` so the plugin can resume it.
+  Future<void> _restoreJobs() async {
+    try {
+      final data = await _jobStorage.load();
+      final jobs = data?['jobs'];
+      if (jobs is Map) {
+        _jobService.restore(Map<String, dynamic>.from(jobs));
+      }
+    } catch (_) {
+      // Corrupt job metadata must not block startup.
+    }
+    _jobService.prune();
   }
 
   /// Bridges a JS net.stream() spec to the controlled gateway's chunk stream.
@@ -727,6 +763,7 @@ class AppState extends ChangeNotifier {
     }
     _plugins = all;
     await _refreshSecretNames();
+    await _restoreJobs();
     _loaded = true;
     _syncNetworkGateway();
     await _refreshDescribedContributions();

@@ -382,8 +382,15 @@
     // A step chain runs on the host after the handler returns, so uploads and
     // batch imports never hit the 30s handler budget. State is mirrored into
     // the snapshot and readable with status()/list() on a later invocation.
+    // Job metadata is persisted by the host; a job that was still running when
+    // the app died comes back as `interrupted` and resume() continues it after
+    // the steps that already produced a result (the plugin re-supplies the
+    // step specs — the host never persists them).
     job: {
       start: function (spec) { return callHost('job.start', spec || {}); },
+      resume: function (id, spec) {
+        return callHost('job.resume', Object.assign({ id: id }, spec || {}));
+      },
       status: function (id) {
         var jobs = ownJobs();
         return clone(jobs[id] || null);

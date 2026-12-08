@@ -211,7 +211,7 @@ returns; each returns `{ op, ok: true }`.
 | `secrets` | `set`, `remove`, `list`, `has` (API 3.4; write-only, keystore) |
 | `crypto` | `hmac`, `digest` (API 3.4; SHA-1 / HMAC-SHA1) |
 | `fs` | `pick`, `info`, `read`, `temp`, `remove` (API 3.4; file handles) |
-| `job` | `start`, `status`, `list`, `cancel` (API 3.4; background steps, envelope-aware success in API 3.5) |
+| `job` | `start`, `status`, `list`, `cancel` (API 3.4); `resume` and envelope-aware success (API 3.5) |
 | `notify` | `show`, `clear` (API 3.4) |
 
 The top-level `version` string is the host API version (`3.5.0`), on its own
@@ -543,8 +543,26 @@ todo.job.list();
 todo.job.cancel(id);
 ```
 
-State is mirrored into the snapshot per plugin; jobs are not persisted across
-app restarts.
+#### Jobs survive a restart (API 3.5)
+
+Job metadata is persisted by the host in its own document, so `status()` and
+`list()` still answer after the app is killed. What is **not** persisted: the
+step specs (they may carry headers, bodies and file handles) and the result
+bodies — only `ok`, `status`, `code` and `error` per step are kept.
+
+A job that was still running when the app died comes back as `interrupted`.
+Re-supply the steps to continue it after the ones that already **succeeded** —
+the step that failed is re-run, and so is a step that was still in flight when
+the app died (it left no result):
+
+```js
+await todo.job.resume(id, { steps: [...], retry: {...} });
+// → { id, total, resumeFrom }
+```
+
+`resume` refuses a job that is `running` or `done`, and returns
+`step count mismatch` when the spec does not offer more steps than were already
+completed. Finished jobs are pruned an hour after they end.
 
 #### Envelope-aware success (API 3.5)
 
