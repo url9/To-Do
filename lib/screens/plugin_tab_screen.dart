@@ -6,6 +6,7 @@ import 'package:todo/models/todo.dart';
 import 'package:todo/providers/app_state.dart';
 import 'package:todo/widgets/plugin_form_sheet.dart';
 import 'package:todo/widgets/plugin_icons.dart';
+import 'package:todo/widgets/plugin_invoke.dart';
 import 'package:todo/widgets/section_header.dart';
 import 'package:todo/widgets/todo_editor_sheet.dart';
 
@@ -174,20 +175,17 @@ class _TabContentState extends State<_TabContent> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final state = context.read<AppState>();
 
-    return FutureBuilder(
-      key: ValueKey('${_monthKey()}-$_reloadToken'),
-      future: state.invokePlugin(
-          widget.record.manifest.id, widget.handler, <String, dynamic>{'month': _monthKey()}),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const Padding(
-            padding: EdgeInsets.symmetric(vertical: 40),
-            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-          );
-        }
-        final data = snapshot.data?.data ?? const <String, dynamic>{};
+    return PluginInvokeBuilder(
+      pluginId: widget.record.manifest.id,
+      handler: widget.handler,
+      payload: <String, dynamic>{'month': _monthKey()},
+      token: _reloadToken,
+      loading: const Padding(
+        padding: EdgeInsets.symmetric(vertical: 40),
+        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+      ),
+      builder: (context, data) {
         final goalRows = (data['goals'] as List? ?? const <dynamic>[])
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))

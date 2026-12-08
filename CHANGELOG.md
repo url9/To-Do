@@ -5,6 +5,34 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.1] - 2026-12-08
+
+### Fixed (Bridge API 3.5.0, non-breaking)
+
+- **A network-using plugin no longer freezes the app.** With the Network Module
+  on, one plugin that fetched used to spin every plugin page at once, hang the
+  host UI and never deliver the request. Three defects combined into that:
+  - Plugin screens built their `FutureBuilder` future inside `build()`, so every
+    rebuild queued a **new** handler run. Since gateway results notify, one
+    completed request rebuilt the screen and re-queued the handler — a feedback
+    loop over a runtime that executes one handler at a time. Handler runs now
+    live in `PluginInvokeBuilder`, which runs once per input change, folds a
+    refresh requested mid-run into a single follow-up, keeps showing the
+    previous result while refreshing, and refreshes on an explicit token (the
+    home card's done/total, the tab's month plus its reload counter).
+  - The async driver polled the sandbox every 10 ms and re-serialized the whole
+    intent queue each time. `evaluate` is a synchronous call into QuickJS, so
+    that loop kept the UI isolate busy and starved the request completions it
+    was waiting for — every handler then ran to the 30 s safety timeout. The
+    driver now reads only the intents produced since the last tick and waits for
+    the host injection that carries the result, with a 250 ms safety net.
+  - Notifications are coalesced: a burst of gateway, OAuth or job results rebuilds
+    the UI once per 60 ms instead of once per result, and identical concurrent
+    `invokePlugin` calls are folded into a single run so a rebuild burst cannot
+    pile up queued handlers.
+- Application version advances to 0.17.1; the Bridge API stays at 3.5.0 (no
+  plugin-visible API change).
+
 ## [0.17.0] - 2026-12-08
 
 ### Fixed (Bridge API 3.5.0, non-breaking)

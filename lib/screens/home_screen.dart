@@ -4,6 +4,7 @@ import 'package:todo/l10n/app_localizations.dart';
 import 'package:todo/models/plugin.dart';
 import 'package:todo/models/todo.dart';
 import 'package:todo/providers/app_state.dart';
+import 'package:todo/widgets/plugin_invoke.dart';
 import 'package:todo/widgets/progress_ring.dart';
 import 'package:todo/widgets/pull_down_tray.dart';
 import 'package:todo/widgets/quick_action_tray.dart';
@@ -356,11 +357,16 @@ class _PluginHomeCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final state = context.read<AppState>();
     final locale = l10n.localeName;
+    final tally = state.todoTally;
 
-    return FutureBuilder(
-      future: state.invokePlugin(record.manifest.id, card.handler),
-      builder: (context, snapshot) {
-        final data = snapshot.data?.data ?? const <String, dynamic>{};
+    return PluginInvokeBuilder(
+      pluginId: record.manifest.id,
+      handler: card.handler,
+      // The card shows done/total/streak: refresh when those change, not on
+      // every rebuild. Re-running the handler from build() queued a fresh
+      // invoke per notification and starved the serialized runtime.
+      token: '$dateLabel:${tally.$1}:${tally.$2}',
+      builder: (context, data) {
         final done = (data['done'] as num?)?.toInt() ?? 0;
         final total = (data['total'] as num?)?.toInt() ?? 0;
         final streak = (data['streakDays'] as num?)?.toInt() ?? 0;

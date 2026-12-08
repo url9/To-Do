@@ -64,17 +64,38 @@ class AppState extends ChangeNotifier {
     SecureStoreService? secureStore,
     PluginFileService? fileService,
     JobService? jobService,
+    PluginRuntime? pluginRuntime,
   })  : _storage = storage ?? StorageService(),
         _jobStorage = jobStorage ?? StorageService(key: 'todo_jobs'),
         _pluginManager = pluginManager ?? PluginManager(),
         _oauthFlow = oauthFlow ?? OAuthFlow(),
         _httpGateway = httpGateway ?? HttpGateway(),
         _secureStore = secureStore ?? SecureStoreService(),
-        _fileService = fileService ?? PluginFileService() {
+        _fileService = fileService ?? PluginFileService(),
+        _pluginRuntime = pluginRuntime {
     _jobService =
         jobService ?? JobService(runStep: _runJobStep, onUpdate: _onJobUpdate);
-    _oauthSub = _oauthFlow.results.listen((_) => notifyListeners());
-    _httpSub = _httpGateway.results.listen((_) => notifyListeners());
+    _oauthSub = _oauthFlow.results.listen((_) => _notifyResults());
+    _httpSub = _httpGateway.results.listen((_) => _notifyResults());
+  }
+
+  /// Coalesced rebuild trigger for gateway/OAuth/job traffic.
+  ///
+  /// A single plugin handler can finish dozens of requests, and every one of
+  /// them used to notify on its own. Plugin screens watch `AppState`, so that
+  /// turned into a rebuild per result — and because those screens re-ran their
+  /// handler on rebuild, it became an unbounded invoke queue on the serialized
+  /// QuickJS runtime. One notify per [_notifyQuietPeriod] keeps the UI live
+  /// without the feedback storm.
+  static const Duration _notifyQuietPeriod = Duration(milliseconds: 60);
+  Timer? _notifyTimer;
+
+  void _notifyResults() {
+    if (_notifyTimer != null) return;
+    _notifyTimer = Timer(_notifyQuietPeriod, () {
+      _notifyTimer = null;
+      notifyListeners();
+    });
   }
 
   final StorageService _storage;
@@ -499,7 +520,7 @@ class AppState extends ChangeNotifier {
   }
 
   void _onJobUpdate(String pluginId, Map<String, dynamic> job) {
-    notifyListeners();
+    _notifyResults();
     // Keep the persisted document bounded and in step with the runner.
     _jobService.prune();
     unawaited(_persistJobs());
@@ -555,6 +576,17 @@ class AppState extends ChangeNotifier {
   }
 
   List<Todo> get todos => List.unmodifiable(_todos);
+
+  /// `(total, done)` over every task. This is the cheap change signal plugin
+  /// home cards refresh on: they render exactly these numbers, and re-running a
+  /// handler on every rebuild is what stalled the runtime.
+  (int, int) get todoTally {
+    var done = 0;
+    for (final todo in _todos) {
+      if (todo.done) done += 1;
+    }
+    return (_todos.length, done);
+  }
   List<TodoList> get lists => List.unmodifiable(_lists);
   List<PluginRecord> get plugins => List.unmodifiable(_plugins);
   List<PluginRecord> get enabledPlugins => _plugins.where((p) => p.enabled).toList();
@@ -1544,20 +1576,46 @@ class AppState extends ChangeNotifier {
   /// Invokes a handler on an enabled plugin through the host bridge.
   ///
   /// Returns an empty result when the plugin is missing, disabled or fails.
+  /// Identical concurrent invokes are folded into a single run: handler runs are
+  /// serialized on one shared QuickJS runtime, so a rebuild burst would
+  /// otherwise queue dozens of the same call and the screen could never catch up.
+  final Map<String, Future<PluginInvokeResult>> _invokesInFlight =
+      <String, Future<PluginInvokeResult>>{};
+
   Future<PluginInvokeResult> invokePlugin(
     String pluginId,
     String handler, [
     Map<String, dynamic> payload = const <String, dynamic>{},
-  ]) async {
-    for (final record in _plugins) {
-      if (record.manifest.id == pluginId && record.enabled) {
-        // The load-time describe() handshake is not a user action; real
-        // handler calls feed the "last used" sort in the Storage UI.
-        if (handler != 'describe') _touchPlugin(pluginId);
-        return pluginRuntime.invoke(record, handler, payload);
+  ]) {
+    PluginRecord? record;
+    for (final candidate in _plugins) {
+      if (candidate.manifest.id == pluginId && candidate.enabled) {
+        record = candidate;
+        break;
       }
     }
-    return const PluginInvokeResult();
+    if (record == null) {
+      return Future<PluginInvokeResult>.value(const PluginInvokeResult());
+    }
+    // The load-time describe() handshake is not a user action; real
+    // handler calls feed the "last used" sort in the Storage UI.
+    if (handler != 'describe') _touchPlugin(pluginId);
+
+    final key = '$pluginId\u0000$handler\u0000${_payloadKey(payload)}';
+    final running = _invokesInFlight[key];
+    if (running != null) return running;
+    final future = pluginRuntime.invoke(record, handler, payload);
+    _invokesInFlight[key] = future;
+    unawaited(future.whenComplete(() => _invokesInFlight.remove(key)));
+    return future;
+  }
+
+  static String _payloadKey(Map<String, dynamic> payload) {
+    try {
+      return jsonEncode(payload);
+    } on JsonUnsupportedObjectError {
+      return payload.toString();
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -2359,6 +2417,8 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _notifyTimer?.cancel();
+    _notifyTimer = null;
     _oauthSub?.cancel();
     _httpSub?.cancel();
     _httpGateway.dispose();
