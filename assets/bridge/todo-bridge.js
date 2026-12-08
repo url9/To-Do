@@ -27,7 +27,11 @@
  * API 3.5 closes a cross-plugin leak: completed HTTP responses and OAuth
  * results are no longer part of the shared snapshot — the host injects only the
  * caller's own bucket (__TODO_HTTP_RESULTS__ / __TODO_OAUTH_RESULTS__), and
- * consume/cancel are scoped to the calling plugin.
+ * consume/cancel are scoped to the calling plugin. API 3.6 changes no JS
+ * surface: the host now re-checks HTTPS and the allow-list on every redirect
+ * hop, so an approved host cannot bounce a plugin into a forbidden one, hops
+ * are capped, and Authorization / Cookie headers are dropped when a hop leaves
+ * the original host.
  */
 (function (global) {
   if (typeof global.__TODO_INTENTS__ === 'undefined') global.__TODO_INTENTS__ = [];
@@ -113,8 +117,9 @@
     // storage; 3.2 makes contributions dynamic; 3.3 adds cache docs, quota
     // info and a privileged storage.admin surface; 3.4 adds secrets/remotes,
     // crypto, binary net, fs handles, jobs, notifications and cache (all
-    // non-breaking); 3.5 scopes HTTP results and OAuth results per plugin.
-    version: '3.5.0',
+    // non-breaking); 3.5 scopes HTTP results and OAuth results per plugin;
+    // 3.6 re-validates every redirect host-side (no JS surface change).
+    version: '3.6.0',
 
     // ---- Tasks ------------------------------------------------------------
     tasks: {

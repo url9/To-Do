@@ -5,6 +5,37 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.0] - 2026-12-08
+
+### Changed (Bridge API 3.6.0, non-breaking)
+
+- **Every redirect hop is now checked against the network policy.**
+  `HttpGateway.validateUrl` (HTTPS + the user's host allow-list) used to run
+  only on the URL a plugin passed in, while `IoHttpTransport` let `dart:io`
+  follow `Location` on its own — so one permitted host could bounce a plugin
+  into a host the user never allowed, and because `net.remote` injects
+  credentials host-side, that hop carried the remote's `Authorization` header
+  with it. The transport now sets `followRedirects = false` on the socket and
+  walks the chain itself, so the host sees every URL *before* the next request
+  leaves the device (`HttpRequest.redirectPolicy`, supplied by the gateway for
+  both `request()` and `stream()`).
+- A hop that fails the policy is never contacted; the plugin's result carries
+  the plain reason (`redirect not allowed: host not allowed`) instead of a
+  wrapped `request failed:` message.
+- The chain is capped at `IoHttpTransport.maxRedirects` (5); exceeding it fails
+  with `too many redirects`. `301/302/303` continue as a bodyless `GET`,
+  `307/308` keep method and body. `followRedirects: false` still returns the raw
+  `3xx`, and a `3xx` with no usable `Location` (or a non-http scheme) ends the
+  walk.
+- `Authorization`, `Proxy-Authorization` and `Cookie` are dropped from the hop
+  request as soon as the target host changes, so a remote's key or a session
+  cookie cannot be handed to a third party. Other headers stay, because a
+  same-host redirect is still the same service.
+- No plugin-visible API change: no method, option or field was added or altered
+  — only the boundary the existing `net.fetch` / `net.remote` / `net.stream`
+  calls are enforced at. Bridge API advances to 3.6.0, application version to
+  0.19.0.
+
 ## [0.18.0] - 2026-12-08
 
 ### Changed (Bridge API 3.5.0, non-breaking)

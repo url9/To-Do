@@ -86,6 +86,26 @@ class HttpResult {
       };
 }
 
+/// Host-owned check run before a redirect hop is followed. Returns null when the
+/// target may be contacted, otherwise the reason it may not.
+///
+/// The [HttpGateway] wires this to its own URL policy (HTTPS + allow-list), so a
+/// permitted host can never be used as a jump-off into a forbidden one. A plugin
+/// can neither supply nor influence the policy.
+typedef RedirectPolicy = String? Function(Uri target);
+
+/// Raised when a host policy rejects part of a request, e.g. a redirect hop that
+/// leaves the allow-list. The message is surfaced to plugins as the error, so it
+/// states the reason and nothing else.
+class HttpPolicyException implements Exception {
+  const HttpPolicyException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// Transport-agnostic request handed to an [HttpTransport].
 class HttpRequest {
   const HttpRequest({
@@ -99,6 +119,7 @@ class HttpRequest {
     this.contentLength,
     required this.timeout,
     this.followRedirects = true,
+    this.redirectPolicy,
   });
 
   final String requestId;
@@ -124,6 +145,10 @@ class HttpRequest {
   final int? contentLength;
   final Duration timeout;
   final bool followRedirects;
+
+  /// Host policy run before each redirect hop; null means no host policy is
+  /// applied and the chain is followed as-is. The gateway always supplies one.
+  final RedirectPolicy? redirectPolicy;
 }
 
 /// Raw transport response.
@@ -170,6 +195,19 @@ abstract class HttpTransport {
 class IoHttpTransport implements HttpTransport {
   final Map<String, HttpClient> _clients = <String, HttpClient>{};
 
+  /// Redirect hops one request may take before it is abandoned. Matches dart:io's
+  /// own default, so the hardening does not reduce what a plugin can do.
+  static const int maxRedirects = 5;
+
+  /// Headers that belong to the host that was asked, never to whoever it
+  /// redirects to. `net.remote` injects a remote's credential header host-side,
+  /// so a hop off the original host must not carry it on.
+  static const Set<String> _crossHostStripped = <String>{
+    'authorization',
+    'proxy-authorization',
+    'cookie',
+  };
+
   @override
   Future<HttpResponse> send(HttpRequest request) async {
     final client = HttpClient();
@@ -214,21 +252,65 @@ class IoHttpTransport implements HttpTransport {
     }
   }
 
-  /// Opens the request, writes the body and returns the response. Shared by
-  /// [send] and [stream] so both apply the same body and `Content-Length`
-  /// semantics.
+  /// Opens the request and returns the response whose body is still unread.
+  /// Shared by [send] and [stream] so both apply the same body, `Content-Length`
+  /// and redirect semantics.
+  ///
+  /// The automatic hop is taken away from dart:io (`followRedirects: false`) and
+  /// walked here instead, so [HttpRequest.redirectPolicy] sees every URL the
+  /// server bounces us to *before* the next request leaves the device. An
+  /// abandoned redirect is drained first, otherwise its body pins the connection.
   Future<HttpClientResponse> _open(
     HttpClient client,
     HttpRequest request,
   ) async {
+    var target = request.uri;
+    var verb = request.method.toUpperCase();
+    var withBody = true;
+    final headers = Map<String, String>.from(request.headers);
     client.connectionTimeout = request.timeout;
-    final out = await client
-        .openUrl(request.method.toUpperCase(), request.uri)
-        .timeout(request.timeout);
-    out.followRedirects = request.followRedirects;
-    request.headers.forEach((key, value) => out.headers.add(key, value));
-    await _writeBody(out, request);
-    return out.close().timeout(request.timeout);
+
+    for (var hop = 0;; hop++) {
+      final out = await client.openUrl(verb, target).timeout(request.timeout);
+      out.followRedirects = false;
+      headers.forEach((key, value) => out.headers.add(key, value));
+      if (withBody) await _writeBody(out, request);
+      final response = await out.close().timeout(request.timeout);
+
+      final location = _redirectLocation(response, target);
+      if (location == null || !request.followRedirects) return response;
+      final blocked = request.redirectPolicy?.call(location);
+      await response.drain<void>();
+      if (blocked != null) {
+        throw HttpPolicyException('redirect not allowed: $blocked');
+      }
+      if (hop >= maxRedirects) {
+        throw const HttpPolicyException('too many redirects');
+      }
+      if (location.host != target.host) {
+        headers.removeWhere((key, _) => _crossHostStripped.contains(key.toLowerCase()));
+      }
+      if (response.statusCode != 307 && response.statusCode != 308) {
+        // 301/302/303 are re-issued as a bodyless GET, like browsers and dart:io.
+        verb = 'GET';
+        withBody = false;
+      }
+      target = location;
+    }
+  }
+
+  /// The absolute URL a 3xx points at, or null when the response is not a
+  /// followable redirect (status without a usable http(s) `Location`).
+  Uri? _redirectLocation(HttpClientResponse response, Uri from) {
+    const followable = <int>{301, 302, 303, 307, 308};
+    if (!followable.contains(response.statusCode)) return null;
+    final value = response.headers.value('location');
+    if (value == null || value.isEmpty) return null;
+    final parsed = Uri.tryParse(value);
+    if (parsed == null) return null;
+    final absolute = from.resolveUri(parsed);
+    if (absolute.scheme != 'http' && absolute.scheme != 'https') return null;
+    return absolute;
   }
 
   /// Writes the body and pins an exact `Content-Length` whenever the length is
@@ -280,6 +362,11 @@ class IoHttpTransport implements HttpTransport {
 ///    the Network Module's settings. Plain HTTP and non-allowed hosts are
 ///    rejected before any byte leaves the device. An empty list means every
 ///    HTTPS host is allowed.
+///  * The policy is re-checked on *every* redirect hop (the transport follows
+///    redirects itself, one request at a time), so an allowed host cannot be
+///    used as a jump-off into a disallowed one. Credentials (`Authorization`,
+///    `Cookie`) are dropped whenever a hop changes host, and the hop chain is
+///    capped at [IoHttpTransport.maxRedirects].
 ///  * Per-request timeout and a response body cap bound resource use by an
 ///    untrusted plugin.
 ///
@@ -379,6 +466,17 @@ class HttpGateway {
 
   Stream<HttpResult> get results => _results.stream;
 
+  /// Host policy handed to the transport for every redirect hop. The allow-list
+  /// and the HTTPS rule apply to each hop, not just to the URL the plugin asked
+  /// for: an approved host can never be used as a jump-off into a forbidden one.
+  String? _checkHop(Uri target) => validateUrl(target.toString());
+
+  /// Error text recorded for a failed request. A host policy refusal already
+  /// reads as a complete sentence ("redirect not allowed: host not allowed"), so
+  /// it is stored verbatim instead of being wrapped in a transport prefix.
+  String _errorText(Object error, String prefix) =>
+      error is HttpPolicyException ? error.message : '$prefix: $error';
+
   /// Pure URL policy check. Returns null when allowed, otherwise a reason.
   /// Exposed statically so it can be tested without any network.
   String? validateUrl(String raw) {
@@ -463,6 +561,7 @@ class HttpGateway {
         contentLength: contentLength,
         timeout: timeout ?? _timeout,
         followRedirects: followRedirects,
+        redirectPolicy: _checkHop,
       ));
       final status = response.status;
       final ok = status >= 200 && status < 300;
@@ -486,7 +585,7 @@ class HttpGateway {
         requestId: requestId,
         namespace: namespace,
         ok: false,
-        error: 'request failed: $e',
+        error: _errorText(e, 'request failed'),
       ));
     } finally {
       _inFlight.remove(key);
@@ -548,6 +647,7 @@ class HttpGateway {
         headers: headers,
         body: body,
         timeout: _timeout,
+        redirectPolicy: _checkHop,
       );
       // The transport yields only text chunks; status is captured via the
       // optional onStatus callback when available.
@@ -576,7 +676,7 @@ class HttpGateway {
         requestId: requestId,
         namespace: namespace,
         ok: false,
-        error: 'stream failed: $e',
+        error: _errorText(e, 'stream failed'),
       ));
     } finally {
       _inFlight.remove(key);

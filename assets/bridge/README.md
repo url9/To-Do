@@ -181,7 +181,7 @@ synchronous and crash-safe: a plugin never calls Dart directly. It reads a
 snapshot and records **intents** that the host validates and applies after the
 handler returns. A throwing or malformed plugin cannot corrupt host state.
 
-## Host API — `require('todo')` (v3.5)
+## Host API — `require('todo')` (v3.6)
 
 `require('todo')` always returns the bridge object (in a plain script it is an
 empty stub; the host injects the real bridge before every handler call).
@@ -204,7 +204,7 @@ returns; each returns `{ op, ok: true }`.
 | `settings` | `get`, `setThemeMode`, `setLocale`, `setConfirmBeforeDelete`, `setWeekStartsOnMonday`, `setShowEmptySmartLists`, `setNotificationsEnabled` |
 | `plugins` | `all`, `homeCards`, `quickActions`, `toggle`, `setContributions` (API 3.2) |
 | `nav` | `openList`, `openTask`, `openCompose`, `openSmartList`, `clearList`, `openStorage` (API 3.3) |
-| `net` | `fetch`, `batch`, `remote` (API 3.4), `stream`, `result`, `results`, `consume`, `cancel`, `cancelAll` |
+| `net` | `fetch`, `batch`, `remote` (API 3.4), `stream`, `result`, `results`, `consume`, `cancel`, `cancelAll` (every redirect hop is re-validated by the host in API 3.6) |
 | `auth` | `authorize`, `result`, `results`, `consume` |
 | `storage` | `get`, `put`, `remove` (API 3.1); `cacheGet`, `cachePut`, `cacheRemove`, `info`, `admin` (API 3.3) |
 | `cache` | `get`, `put`, `remove` (API 3.4; alias of the cache document) |
@@ -215,7 +215,7 @@ returns; each returns `{ op, ok: true }`.
 | `capabilities` | `get`, `has` (API 3.5; what works on this platform) |
 | `notify` | `show`, `clear` (API 3.4; gated by the Notifications switch in API 3.5) |
 
-The top-level `version` string is the host API version (`3.5.0`), on its own
+The top-level `version` string is the host API version (`3.6.0`), on its own
 semantic-version track independent of the app version.
 
 ### Tasks & lists (namespace `tasks` / `lists`)
@@ -329,7 +329,8 @@ instantly becomes purely local. A handler awaiting `fetch()` simply throws
 (catch it or let the host record the error). A 30s upper bound
 (`kHandlerTimeout`) prevents a handler awaiting a never-settling Promise from
 hanging the app. The gateway still enforces HTTPS + the user's host allow-list
-(configured in Settings while the module is on), timeout and body cap.
+(configured in Settings while the module is on), timeout and body cap — on every
+redirect hop, not just on the URL the plugin named (API 3.6).
 
 Installing plugins from npm is a host action initiated by the user — not
 plugin traffic — and is intentionally out of scope of this gateway.
@@ -442,6 +443,35 @@ a read buffer rather than a few hundred MB of heap. The same holds for a job
 step (`{ kind: 'request', bodyFile: handleId }`, with or without `remote`).
 An unknown or expired handle fails the request with
 `file handle unavailable` instead of silently sending an empty body.
+
+#### Every redirect hop is re-validated (API 3.6)
+
+The gateway's policy (HTTPS + the user's host allow-list) used to apply only to
+the URL a plugin passed in. That left one hole: an allowed host answers `302`
+with a `Location` pointing somewhere else, and the client jumps there **without
+being asked again** — while `net.remote` has already attached a credential to
+the request. Now the host transport takes the automatic jump away from
+`dart:io` (`followRedirects: false`) and walks the chain itself, so:
+
+- Each hop's URL goes through the same check before the request leaves the
+  device. A hop to a disallowed host, or to plain `http`, never happens at all;
+  the result is the plain reason, e.g.
+  `error: 'redirect not allowed: host not allowed'` (no `request failed:`
+  wrapper), and `net.stream` ends without a chunk.
+- The chain is capped at **5 hops**; beyond that the request fails with
+  `too many redirects`.
+- `Authorization`, `Proxy-Authorization` and `Cookie` are dropped as soon as a
+  hop changes host, so a remote's API key or session cookie cannot be handed to
+  a third party. Other headers travel on, because a `Location` on the same host
+  is still the same service.
+- `301/302/303` continue as a bodyless `GET`; `307/308` keep the method and
+  re-send the body, as browsers do.
+- `followRedirects: false` still returns the raw `3xx` (with its `Location`
+  header) so a plugin can decide what to do next.
+
+Nothing changes in JS: no method, option or field is added. A plugin that
+already worked keeps working — it can simply no longer be redirected off the
+allow-list.
 
 ### Secrets & declarative remotes (API 3.4)
 
