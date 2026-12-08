@@ -36,6 +36,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an envelope code in addition to `retry.codes` HTTP statuses, and the
   resolved code is exposed as `code` on every step result. A body that is not
   JSON is never envelope-judged.
+- **A `bodyFile` upload is streamed from disk instead of being buffered.**
+  `net.fetch({ bodyFile })` and a job step used to read the whole handle as
+  base64 into JavaScript, hand it back to the host and decode it into a
+  `List<int>` — a 200 MB upload therefore allocated several hundred MB and
+  could OOM the app. The host now resolves the handle to its path
+  (`PluginFileService.resolvePath`, TTL refreshed, no bytes read) and the
+  transport pipes the file straight into the request with an exact
+  `Content-Length`; text and byte bodies pin their length too. `net.remote`
+  and remote job steps accept `bodyFile` as well (previously the handle was
+  silently dropped and a bodyless request was sent), and an unknown or expired
+  handle now fails with `file handle unavailable`.
+- **`fs.read` only reads the requested range.** `offset`/`length` are served
+  with `File.openRead(start, end)` instead of loading the whole file and
+  slicing it, so probing a header of a large file stays cheap.
 - Application version advances to 0.17.0; Bridge API advances 3.4.0 → 3.5.0.
 
 ## [0.16.0] - 2026-12-07

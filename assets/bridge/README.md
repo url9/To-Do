@@ -428,7 +428,19 @@ headers` that must be echoed on the follow-up request.
 `net.remote(remoteId, path, body, opts)` calls an endpoint declared in
 `package.json` (see below). The host builds the URL from the declared origin,
 injects static and secret headers, and rejects absolute paths or origin
-mismatches. It still passes through the same gateway policy.
+mismatches. It still passes through the same gateway policy. `opts` accepts
+`bodyFile`, `method` and `headers` as well, so a large file can be uploaded to
+a declared remote without ever passing through JavaScript.
+
+#### File bodies are streamed (API 3.5)
+
+A `bodyFile` upload is piped **straight from disk** by the host transport with
+an exact `Content-Length`: the bytes are never base64-encoded into JS, never
+decoded into a host-side `List<int>`, and the memory cost of a 200 MB upload is
+a read buffer rather than a few hundred MB of heap. The same holds for a job
+step (`{ kind: 'request', bodyFile: handleId }`, with or without `remote`).
+An unknown or expired handle fails the request with
+`file handle unavailable` instead of silently sending an empty body.
 
 ### Secrets & declarative remotes (API 3.4)
 
@@ -502,6 +514,11 @@ Handles are per-plugin, expire after 5 minutes (refreshed on use), and the user
 must pick a file each time — a plugin cannot enumerate the filesystem. Only
 host-created temp files are deleted on expiry; user originals are never
 touched.
+
+`fs.read` reads **only the requested range** from disk (`offset`/`length`,
+clamped to the file), so probing a header or a chunk of a large file no longer
+loads the whole file first. To send a whole file, do not read it at all — pass
+the handle as `bodyFile` and let the host stream it.
 
 ### Background jobs (namespace `job`, API 3.4)
 

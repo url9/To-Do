@@ -227,18 +227,18 @@ class AppState extends ChangeNotifier {
         <String, String>{};
 
     List<int>? bodyBytes;
+    String? bodyFilePath;
+    int? bodyLength;
     final bodyFile = spec['bodyFile'] as String?;
     if (bodyFile != null && bodyFile.isNotEmpty) {
-      final read = await _fileService.read(pluginId, bodyFile, <String, dynamic>{'as': 'base64'});
-      final data = read['data'];
-      if (data is! String) {
+      // Stream the handle straight from disk: a large upload never has to be
+      // held in memory as base64 (JS side) and then decoded (host side).
+      final resolved = await _fileService.resolvePath(pluginId, bodyFile);
+      if (resolved == null) {
         return HttpFetchResult.error('file handle unavailable');
       }
-      try {
-        bodyBytes = base64Decode(data);
-      } catch (_) {
-        return HttpFetchResult.error('could not read file handle');
-      }
+      bodyFilePath = resolved.path;
+      bodyLength = resolved.length;
     } else if (spec['body'] is String && spec['bodyEncoding'] == 'base64') {
       try {
         bodyBytes = base64Decode(spec['body'] as String);
@@ -260,6 +260,8 @@ class AppState extends ChangeNotifier {
       headers: headers,
       body: bodyBytes == null ? spec['body'] as String? : null,
       bodyBytes: bodyBytes,
+      bodyFilePath: bodyFilePath,
+      contentLength: bodyLength,
       timeout: timeoutMs == null
           ? null
           : Duration(milliseconds: timeoutMs.clamp(1, 600000)),
@@ -347,36 +349,17 @@ class AppState extends ChangeNotifier {
   /// The origin is hard-bound: the final URL is built from the declared origin
   /// and the relative path, so a secret can only ever go to that host. Headers
   /// whose values are secrets are resolved from the keystore on the host; the
-  /// JS side never receives them.
+  /// JS side never receives them. A `bodyFile` handle is streamed from disk.
   Future<Map<String, dynamic>> _remoteRequest(
     String pluginId,
     Map<String, dynamic> args,
   ) async {
     final remoteId = args['remoteId'] as String?;
-    final path = args['path'] as String? ?? '';
     if (remoteId == null) return <String, dynamic>{'ok': false, 'error': 'missing remoteId'};
-
-    final record = _plugins
-        .where((p) => p.manifest.id == pluginId)
-        .cast<PluginRecord?>()
-        .firstWhere((p) => p != null, orElse: () => null);
-    final remote = record?.manifest.remotes
-        .where((r) => r.id == remoteId)
-        .cast<PluginRemote?>()
-        .firstWhere((r) => r != null, orElse: () => null);
-    if (remote == null) return <String, dynamic>{'ok': false, 'error': 'unknown remote'};
-
-    final origin = Uri.tryParse(remote.origin);
-    if (origin == null || origin.host.isEmpty) {
-      return <String, dynamic>{'ok': false, 'error': 'invalid remote origin'};
-    }
-    if (path.contains('://') || path.startsWith('//')) {
-      return <String, dynamic>{'ok': false, 'error': 'absolute path not allowed'};
-    }
-    final normalizedPath = path.startsWith('/') ? path.substring(1) : path;
-    final uri = Uri.parse('${remote.origin.replaceAll(RegExp(r'/+$'), '')}/$normalizedPath');
-    if (uri.host != origin.host || uri.scheme != origin.scheme) {
-      return <String, dynamic>{'ok': false, 'error': 'origin mismatch'};
+    final (remote, uri, error) =
+        _resolveRemote(pluginId, remoteId, args['path'] as String? ?? '');
+    if (remote == null || uri == null) {
+      return <String, dynamic>{'ok': false, 'error': error ?? 'unknown remote'};
     }
 
     final headers = <String, String>{...remote.staticHeaders};
@@ -387,13 +370,22 @@ class AppState extends ChangeNotifier {
     if (extra != null) headers.addAll(extra);
 
     final body = args['body'];
+    final bodyFile = args['bodyFile'] as String?;
+    final file = bodyFile == null || bodyFile.isEmpty
+        ? null
+        : await _fileService.resolvePath(pluginId, bodyFile);
+    if (bodyFile != null && bodyFile.isNotEmpty && file == null) {
+      return <String, dynamic>{'ok': false, 'error': 'file handle unavailable'};
+    }
     final result = await _httpGateway.request(
       requestId: 'remote_${DateTime.now().microsecondsSinceEpoch}',
       namespace: pluginId,
       url: uri.toString(),
-      method: '${args['method'] ?? (body == null ? 'GET' : 'POST')}',
+      method: '${args['method'] ?? (body == null && file == null ? 'GET' : 'POST')}',
       headers: headers,
-      body: body == null ? null : (body is String ? body : jsonEncode(body)),
+      body: file != null || body == null ? null : (body is String ? body : jsonEncode(body)),
+      bodyFilePath: file?.path,
+      contentLength: file?.length,
       binary: false,
     );
     return <String, dynamic>{
@@ -404,6 +396,39 @@ class AppState extends ChangeNotifier {
       'headers': result.headers ?? const <String, String>{},
       if (result.error != null) 'error': result.error,
     };
+  }
+
+  /// Resolves a declared remote and its relative path to a bound absolute URI.
+  /// Returns `(null, null, reason)` when the remote is unknown, its origin is
+  /// invalid, the path is absolute or the built URI escapes the declared origin.
+  (PluginRemote?, Uri?, String?) _resolveRemote(
+    String pluginId,
+    String remoteId,
+    String path,
+  ) {
+    final record = _plugins
+        .where((p) => p.manifest.id == pluginId)
+        .cast<PluginRecord?>()
+        .firstWhere((p) => p != null, orElse: () => null);
+    final remote = record?.manifest.remotes
+        .where((r) => r.id == remoteId)
+        .cast<PluginRemote?>()
+        .firstWhere((r) => r != null, orElse: () => null);
+    if (remote == null) return (null, null, 'unknown remote');
+
+    final origin = Uri.tryParse(remote.origin);
+    if (origin == null || origin.host.isEmpty) {
+      return (null, null, 'invalid remote origin');
+    }
+    if (path.contains('://') || path.startsWith('//')) {
+      return (null, null, 'absolute path not allowed');
+    }
+    final normalizedPath = path.startsWith('/') ? path.substring(1) : path;
+    final uri = Uri.parse('${remote.origin.replaceAll(RegExp(r'/+$'), '')}/$normalizedPath');
+    if (uri.host != origin.host || uri.scheme != origin.scheme) {
+      return (null, null, 'origin mismatch');
+    }
+    return (remote, uri, null);
   }
 
   /// One job step. A `request` step goes through a declared remote when
@@ -420,6 +445,7 @@ class AppState extends ChangeNotifier {
           'path': step['path'] ?? '',
           'method': step['method'],
           'body': step['body'],
+          if (step['bodyFile'] != null) 'bodyFile': step['bodyFile'],
         };
         final result = await _remoteRequest(pluginId, args);
         return <String, dynamic>{
@@ -431,6 +457,13 @@ class AppState extends ChangeNotifier {
       }
       final url = step['url'] as String?;
       if (url == null) return <String, dynamic>{'ok': false, 'error': 'missing url'};
+      final bodyFile = step['bodyFile'] as String?;
+      final file = bodyFile == null || bodyFile.isEmpty
+          ? null
+          : await _fileService.resolvePath(pluginId, bodyFile);
+      if (bodyFile != null && bodyFile.isNotEmpty && file == null) {
+        return <String, dynamic>{'ok': false, 'error': 'file handle unavailable'};
+      }
       final result = await _httpGateway.request(
         requestId: 'job_${DateTime.now().microsecondsSinceEpoch}',
         namespace: pluginId,
@@ -440,10 +473,9 @@ class AppState extends ChangeNotifier {
               (key, value) => MapEntry<String, String>('$key', '$value'),
             ) ??
             const <String, String>{},
-        body: step['body'] == null ? null : jsonEncode(step['body']),
-        bodyBytes: step['bodyFile'] == null
-            ? null
-            : await _readFileBytes(pluginId, '${step['bodyFile']}'),
+        body: file != null || step['body'] == null ? null : jsonEncode(step['body']),
+        bodyFilePath: file?.path,
+        contentLength: file?.length,
       );
       return <String, dynamic>{
         'ok': result.ok,
@@ -453,17 +485,6 @@ class AppState extends ChangeNotifier {
       };
     }
     return <String, dynamic>{'ok': false, 'error': 'unknown step kind: $kind'};
-  }
-
-  Future<List<int>?> _readFileBytes(String pluginId, String id) async {
-    final read = await _fileService.read(pluginId, id, <String, dynamic>{'as': 'base64'});
-    final data = read['data'];
-    if (data is! String) return null;
-    try {
-      return base64Decode(data);
-    } catch (_) {
-      return null;
-    }
   }
 
   void _onJobUpdate(String pluginId, Map<String, dynamic> job) {

@@ -95,6 +95,8 @@ class HttpRequest {
     required this.headers,
     this.body,
     this.bodyBytes,
+    this.bodyFilePath,
+    this.contentLength,
     required this.timeout,
     this.followRedirects = true,
   });
@@ -104,12 +106,22 @@ class HttpRequest {
   final String method;
   final Map<String, String> headers;
 
-  /// Text body (UTF-8). Mutually exclusive with [bodyBytes].
+  /// Text body (UTF-8). Mutually exclusive with [bodyBytes] and [bodyFilePath].
   final String? body;
 
-  /// Raw body bytes for binary uploads (base64 decoded or a file handle read
-  /// by the host). Takes precedence over [body] when non-null.
+  /// Raw body bytes for binary uploads (base64 decoded by the host).
+  /// Takes precedence over [body] when non-null.
   final List<int>? bodyBytes;
+
+  /// Absolute path of a host-side file to stream as the request body. Set by
+  /// the host for a `bodyFile` handle so the file is streamed straight from
+  /// disk and never materialized in memory. Takes precedence over
+  /// [bodyBytes] and [body].
+  final String? bodyFilePath;
+
+  /// Exact body length in bytes, when known. The transport sends it as
+  /// `Content-Length` so a streamed body is never chunked by accident.
+  final int? contentLength;
   final Duration timeout;
   final bool followRedirects;
 }
@@ -163,18 +175,7 @@ class IoHttpTransport implements HttpTransport {
     final client = HttpClient();
     _clients[request.requestId] = client;
     try {
-      client.connectionTimeout = request.timeout;
-      final out = await client
-          .openUrl(request.method.toUpperCase(), request.uri)
-          .timeout(request.timeout);
-      out.followRedirects = request.followRedirects;
-      request.headers.forEach((key, value) => out.headers.add(key, value));
-      if (request.bodyBytes != null) {
-        out.add(request.bodyBytes!);
-      } else if (request.body != null) {
-        out.write(request.body);
-      }
-      final response = await out.close().timeout(request.timeout);
+      final response = await _open(client, request);
       final bytes = <int>[];
       await for (final chunk in response) {
         bytes.addAll(chunk);
@@ -201,18 +202,7 @@ class IoHttpTransport implements HttpTransport {
     final client = HttpClient();
     _clients[request.requestId] = client;
     try {
-      client.connectionTimeout = request.timeout;
-      final out = await client
-          .openUrl(request.method.toUpperCase(), request.uri)
-          .timeout(request.timeout);
-      out.followRedirects = request.followRedirects;
-      request.headers.forEach((key, value) => out.headers.add(key, value));
-      if (request.bodyBytes != null) {
-        out.add(request.bodyBytes!);
-      } else if (request.body != null) {
-        out.write(request.body);
-      }
-      final response = await out.close().timeout(request.timeout);
+      final response = await _open(client, request);
       // Emit decoded text as it arrives (SSE / chunked transfer). Cancellation
       // closes the client with force, which ends this stream promptly.
       await for (final chunk in utf8.decoder.bind(response)) {
@@ -221,6 +211,47 @@ class IoHttpTransport implements HttpTransport {
     } finally {
       _clients.remove(request.requestId);
       client.close();
+    }
+  }
+
+  /// Opens the request, writes the body and returns the response. Shared by
+  /// [send] and [stream] so both apply the same body and `Content-Length`
+  /// semantics.
+  Future<HttpClientResponse> _open(
+    HttpClient client,
+    HttpRequest request,
+  ) async {
+    client.connectionTimeout = request.timeout;
+    final out = await client
+        .openUrl(request.method.toUpperCase(), request.uri)
+        .timeout(request.timeout);
+    out.followRedirects = request.followRedirects;
+    request.headers.forEach((key, value) => out.headers.add(key, value));
+    await _writeBody(out, request);
+    return out.close().timeout(request.timeout);
+  }
+
+  /// Writes the body and pins an exact `Content-Length` whenever the length is
+  /// known. A file body is piped straight from disk: a 200 MB upload costs a
+  /// read buffer, not a 200 MB heap allocation.
+  Future<void> _writeBody(HttpClientRequest out, HttpRequest request) async {
+    final path = request.bodyFilePath;
+    if (path != null && path.isNotEmpty) {
+      final file = File(path);
+      out.contentLength = request.contentLength ?? await file.length();
+      await out.addStream(file.openRead());
+      return;
+    }
+    if (request.bodyBytes != null) {
+      final bytes = request.bodyBytes!;
+      out.contentLength = request.contentLength ?? bytes.length;
+      out.add(bytes);
+      return;
+    }
+    if (request.body != null) {
+      final bytes = utf8.encode(request.body!);
+      out.contentLength = request.contentLength ?? bytes.length;
+      out.add(bytes);
     }
   }
 
@@ -372,6 +403,10 @@ class HttpGateway {
   /// [namespace] is the owning plugin id: the result, its cancellation and its
   /// consumption are all scoped to it, so a plugin can never reach another
   /// plugin's response.
+  ///
+  /// [bodyFilePath] streams a host-side file as the request body (a `bodyFile`
+  /// handle) instead of materializing it in memory; [contentLength] pins the
+  /// exact `Content-Length` for it.
   Future<HttpResult> request({
     required String requestId,
     String namespace = '',
@@ -380,6 +415,8 @@ class HttpGateway {
     Map<String, String> headers = const <String, String>{},
     String? body,
     List<int>? bodyBytes,
+    String? bodyFilePath,
+    int? contentLength,
     Duration? timeout,
     int? maxResponseBytes,
     bool followRedirects = true,
@@ -422,6 +459,8 @@ class HttpGateway {
         headers: headers,
         body: body,
         bodyBytes: bodyBytes,
+        bodyFilePath: bodyFilePath,
+        contentLength: contentLength,
         timeout: timeout ?? _timeout,
         followRedirects: followRedirects,
       ));

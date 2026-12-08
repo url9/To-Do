@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 
@@ -33,6 +34,24 @@ class PluginFileHandle {
         'size': size,
         'mime': mime,
       };
+}
+
+/// Host-only resolution of a handle to its on-disk location.
+///
+/// The gateway streams a `bodyFile` upload straight from this path, so a large
+/// file never has to be read into memory just to be sent.
+class PluginFilePath {
+  const PluginFilePath({
+    required this.path,
+    required this.length,
+    required this.name,
+    required this.mime,
+  });
+
+  final String path;
+  final int length;
+  final String name;
+  final String mime;
 }
 
 /// Resolves a picker request to a list of absolute file paths, or null when
@@ -152,12 +171,19 @@ class PluginFileService {
     if (handle == null) return <String, dynamic>{'error': 'unknown file handle'};
     handle.expiresAt = DateTime.now().add(handleTtl);
     try {
-      final bytes = await File(handle.path).readAsBytes();
+      final file = File(handle.path);
+      final total = await file.length();
       final offset = (opts['offset'] as num?)?.toInt() ?? 0;
       final length = (opts['length'] as num?)?.toInt();
-      final start = offset.clamp(0, bytes.length);
-      final end = length == null ? bytes.length : (start + length).clamp(start, bytes.length);
-      final slice = bytes.sublist(start, end);
+      final start = offset.clamp(0, total);
+      final end = length == null ? total : (start + length).clamp(start, total);
+      // Only the requested range is read from disk, so a range read on a large
+      // file stays cheap instead of loading the whole file first.
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in file.openRead(start, end)) {
+        builder.add(chunk);
+      }
+      final slice = builder.takeBytes();
       final as = (opts['as'] as String?) ?? 'base64';
       return <String, dynamic>{
         'encoding': as,
@@ -166,6 +192,27 @@ class PluginFileService {
       };
     } catch (e) {
       return <String, dynamic>{'error': '$e'};
+    }
+  }
+
+  /// Host-only: resolves a handle to its path and current size without reading
+  /// a single byte, refreshing the TTL. The gateway uses this to stream a
+  /// `bodyFile` upload from disk. Returns null when the handle is unknown or
+  /// the file can no longer be stat'ed.
+  Future<PluginFilePath?> resolvePath(String pluginId, String id) async {
+    final handle = _bucket(pluginId)[id];
+    if (handle == null) return null;
+    handle.expiresAt = DateTime.now().add(handleTtl);
+    try {
+      final length = await File(handle.path).length();
+      return PluginFilePath(
+        path: handle.path,
+        length: length,
+        name: handle.name,
+        mime: handle.mime,
+      );
+    } catch (_) {
+      return null;
     }
   }
 
