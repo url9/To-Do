@@ -5,6 +5,36 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.0] - 2026-12-08
+
+### Changed (Bridge API 3.5.0, non-breaking)
+
+- **Every plugin runs in its own QuickJS context.** `PluginRuntime` used to own
+  one shared `JavascriptRuntime`, so the host had to execute one handler at a
+  time and a plugin parked on a slow request stalled every other plugin page
+  until the 30 s safety timeout released it. Each plugin now gets a sandbox
+  holding its own context plus the driver state that belongs to it — intent
+  cursor, wake waiters, serialization lock. Handlers of different plugins
+  interleave while they wait on the network or a host call; handlers of the same
+  plugin stay serialized, because they share globals within one context.
+- **Memory path.** Contexts are created lazily per plugin and kept LRU-bounded
+  (eight live heaps by default; the coldest idle one is freed first). A plugin
+  that is disabled, reinstalled or uninstalled gives up its context
+  immediately — unless a run is in flight, in which case the run frees it on the
+  way out. `dispose()` now calls flutter_js' real teardown: the previous
+  `evaluate('close();')` ran a non-existent JS function and never freed the
+  native `JSRuntime`/`JSContext`.
+- **Injection path.** Every host injection is tagged with the handler run that
+  asked for it. A gateway response that lands after its handler settled or timed
+  out is dropped instead of being evaluated into a context that has moved on,
+  and the stream subscriptions a run opened are cancelled when that run ends.
+- Isolation is cooperative, not preemptive: `evaluate` is a synchronous call into
+  QuickJS on the UI isolate, so a handler stuck in a *synchronous* JS loop still
+  blocks every other sandbox until the handler timeout abandons it. Preempting
+  that would require a host isolate per plugin.
+- Application version advances to 0.18.0; the Bridge API stays at 3.5.0 (no
+  plugin-visible API change).
+
 ## [0.17.1] - 2026-12-08
 
 ### Fixed (Bridge API 3.5.0, non-breaking)

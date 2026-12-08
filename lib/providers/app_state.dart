@@ -1551,6 +1551,9 @@ class AppState extends ChangeNotifier {
     final enabled = !record.enabled;
     _plugins[index] = record.copyWith(enabled: enabled);
     if (id == networkModuleId) _syncNetworkGateway();
+    // A disabled plugin can never be invoked again, so its QuickJS context is
+    // freed here rather than sitting idle until the LRU evicts it.
+    if (!enabled) _pluginRuntime?.forget(id);
     notifyListeners();
     await persist();
   }
@@ -1558,6 +1561,8 @@ class AppState extends ChangeNotifier {
   Future<void> installPlugin(PluginRecord record) async {
     _plugins.removeWhere((p) => p.manifest.id == record.manifest.id);
     _plugins.add(record);
+    // Reinstall/update: start the new code from a clean context.
+    _pluginRuntime?.forget(record.manifest.id);
     notifyListeners();
     await persist();
   }
@@ -1567,6 +1572,7 @@ class AppState extends ChangeNotifier {
     if (record.builtin) return;
     await _pluginManager.remove(record);
     _plugins.removeWhere((p) => p.manifest.id == record.manifest.id && p.source == 'installed');
+    _pluginRuntime?.forget(record.manifest.id);
     notifyListeners();
     await persist();
   }
@@ -1576,9 +1582,9 @@ class AppState extends ChangeNotifier {
   /// Invokes a handler on an enabled plugin through the host bridge.
   ///
   /// Returns an empty result when the plugin is missing, disabled or fails.
-  /// Identical concurrent invokes are folded into a single run: handler runs are
-  /// serialized on one shared QuickJS runtime, so a rebuild burst would
-  /// otherwise queue dozens of the same call and the screen could never catch up.
+  /// Identical concurrent invokes are folded into a single run: one plugin owns
+  /// one QuickJS context and runs its handlers one at a time, so a rebuild burst
+  /// would otherwise queue dozens of the same call.
   final Map<String, Future<PluginInvokeResult>> _invokesInFlight =
       <String, Future<PluginInvokeResult>>{};
 

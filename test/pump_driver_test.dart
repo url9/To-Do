@@ -122,6 +122,7 @@ class _CountingRuntime extends PluginRuntime {
   final Completer<void>? gate;
   int runs = 0;
   final List<String> calls = <String>[];
+  final List<String> forgotten = <String>[];
 
   @override
   Future<PluginInvokeResult> invoke(
@@ -136,6 +137,12 @@ class _CountingRuntime extends PluginRuntime {
       await gate?.future;
     }
     return PluginInvokeResult(data: <String, dynamic>{'runs': runs});
+  }
+
+  @override
+  void forget(String pluginId) {
+    forgotten.add(pluginId);
+    super.forget(pluginId);
   }
 
   @override
@@ -271,6 +278,23 @@ void main() {
       state.dispose();
     });
 
+    test('a plugin that goes away gives up its QuickJS context', () async {
+      state = await boot(null);
+      // Installing replaces the code, so the host starts from a clean context.
+      expect(runtime.forgotten, <String>['alpha']);
+
+      await state.togglePlugin('alpha'); // off
+      expect(runtime.forgotten.length, 2, reason: 'disabling frees the context');
+      expect(runtime.forgotten.last, 'alpha');
+
+      await state.togglePlugin('alpha'); // on again — nothing to free
+      expect(runtime.forgotten.length, 2);
+
+      final record = state.plugins.firstWhere((p) => p.manifest.id == 'alpha');
+      await state.uninstallPlugin(record);
+      expect(runtime.forgotten.length, 3, reason: 'uninstalling frees the context');
+      state.dispose();
+    });
   });
 
   // The widget test must build its AppState in setUp: AppState.load() reads the

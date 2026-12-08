@@ -46,16 +46,27 @@ class PluginInvokeResult {
   final String? error;
 }
 
-/// Executes plugin JavaScript inside an embedded QuickJS runtime and exposes
-/// the host API through `require('todo')`.
+/// Executes plugin JavaScript in QuickJS and exposes the host API through
+/// `require('todo')`.
 ///
-/// The runtime is created with `xhr: false`, so flutter_js's native fetch/XHR
-/// polyfills never load — there is no network bypass. Plugins stay declarative
-/// for writes (intents applied by the host after the handler completes), but
-/// since API 2.4 handlers MAY be `async`: a `fetch()` Promise is registered in
-/// JS, the host drives it through the single [HttpGateway], and the result is
-/// injected back with `__todoSettle` while the microtask queue is pumped. A
-/// failing plugin cannot call Dart directly or crash the host.
+/// Every plugin gets its OWN QuickJS runtime (`JSRuntime` + `JSContext` per
+/// plugin id). `xhr: false` is THE security boundary: no native fetch/XHR
+/// polyfill can be loaded into any sandbox. Plugins stay declarative for writes
+/// (intents applied by the host after the handler completes), but since API 2.4
+/// handlers MAY be `async`: a `fetch()` Promise is registered in JS, the host
+/// drives it through the single [HttpGateway], and the result is injected back
+/// with `__todoSettle` while the microtask queue is pumped. A failing plugin
+/// cannot call Dart directly or crash the host.
+///
+/// Per-plugin contexts mean handlers of *different* plugins no longer queue
+/// behind one another: while plugin A waits for its request, plugin B runs on
+/// its own context. Handlers of the SAME plugin stay serialized, because a run
+/// owns the globals `__TODO_SNAPSHOT__`, `__TODO_INTENTS__` and
+/// `__TODO_ASYNC_STATE__` of its context.
+///
+/// Isolation is cooperative, not preemptive: `evaluate` is a synchronous call
+/// into QuickJS on the UI isolate, so a handler stuck in a *synchronous* JS loop
+/// still blocks every sandbox until [_handlerTimeout] abandons it.
 class PluginRuntime {
   PluginRuntime({
     Map<String, dynamic> Function()? snapshotProvider,
@@ -97,23 +108,54 @@ class PluginRuntime {
   Future<String> _loadAsset(String path) =>
       _assetLoader?.call(path) ?? rootBundle.loadString(path);
 
-  JavascriptRuntime? _jsRuntime;
+  JavascriptRuntime _newRuntime() =>
+      _runtimeFactory?.call() ?? getJavascriptRuntime(xhr: false);
 
-  /// Single shared runtime for all plugins. `xhr: false` is THE security
-  /// boundary: no native fetch/XHR polyfill can be loaded into the sandbox.
-  JavascriptRuntime get _runtime => _jsRuntime ??= (_runtimeFactory?.call() ??
-      getJavascriptRuntime(xhr: false));
+  /// One QuickJS context per plugin id, ordered least-recently-used first: an
+  /// access removes and re-inserts the entry, so the front of the map is always
+  /// the coldest sandbox. Bounded because every context owns a native heap.
+  final Map<String, _PluginSandbox> _sandboxes = <String, _PluginSandbox>{};
 
-  /// Serializes handler execution on the single shared runtime.
+  /// Maximum number of live QuickJS heaps. A plugin whose context was evicted
+  /// simply gets a fresh one on its next handler run — no sandbox state survives
+  /// a run, so eviction is invisible to plugins.
+  static const int kMaxLiveSandboxes = 8;
+
+  /// Returns [pluginId]'s sandbox, creating its context on first use.
+  _PluginSandbox _sandboxFor(String pluginId) {
+    final reused = _sandboxes.remove(pluginId);
+    final sandbox = reused ?? _PluginSandbox(_newRuntime());
+    _sandboxes[pluginId] = sandbox;
+    if (reused == null) _evictIdleSandboxes();
+    return sandbox;
+  }
+
+  /// Frees the coldest idle contexts until the live count fits
+  /// [kMaxLiveSandboxes]. A sandbox whose handler is still running is never
+  /// touched, and the one just returned is at the most-recently-used end.
+  void _evictIdleSandboxes() {
+    for (final entry in _sandboxes.entries.toList()) {
+      if (_sandboxes.length <= kMaxLiveSandboxes) return;
+      if (entry.value.pending > 0) continue;
+      entry.value.dispose();
+      _sandboxes.remove(entry.key);
+    }
+  }
+
+  /// Drops a plugin's context, e.g. after it is uninstalled or disabled.
   ///
-  /// Every invoke() evaluates the bridge, shim and plugin source into the ONE
-  /// global JS context and then waits for async work via [_driveAsync]. Without
-  /// a lock, two overlapping invokes (e.g. two home cards or a card plus a
-  /// describe() refresh) interleave: plugin B's evaluate overwrites the shared
-  /// `__TODO_ASYNC_STATE__` / `__TODO_INTENTS__` / `__TODO_PLUGIN_ID__` that
-  /// plugin A is still reading, so both callers end up with the LAST plugin's
-  /// result. Running one handler at a time keeps that global state coherent.
-  Future<void> _invokeTail = Future<void>.value();
+  /// A run that is still in flight keeps its context until it finishes — freeing
+  /// a runtime the driver is evaluating into is undefined behaviour — and the
+  /// run itself frees it on the way out.
+  void forget(String pluginId) {
+    final sandbox = _sandboxes.remove(pluginId);
+    if (sandbox == null) return;
+    if (sandbox.pending > 0) {
+      sandbox.retiring = true;
+      return;
+    }
+    sandbox.dispose();
+  }
 
   Future<String> _source(PluginRecord record) async {
     final main = record.manifest.main;
@@ -125,24 +167,47 @@ class PluginRuntime {
   /// Calls [handler] on a plugin, drives any async work to completion, applies
   /// host intents, and returns the handler result with intent outcomes.
   ///
-  /// Invocations are serialized: the shared JS runtime must finish one handler
-  /// before the next starts, otherwise their global sandbox state collides.
+  /// Runs are serialized per plugin: two handlers of the same plugin share one
+  /// context, so the second waits for the first to release it. Handlers of
+  /// different plugins do not wait for each other.
   Future<PluginInvokeResult> invoke(
     PluginRecord record,
     String handler, [
     Map<String, dynamic> payload = const <String, dynamic>{},
   ]) {
-    final previous = _invokeTail;
-    final completer = Completer<void>();
-    _invokeTail = completer.future;
-    return previous.then((_) => _invoke(record, handler, payload)).whenComplete(() {
-      if (!completer.isCompleted) completer.complete();
+    final _PluginSandbox sandbox;
+    try {
+      sandbox = _sandboxFor(record.manifest.id);
+    } catch (_) {
+      // No QuickJS engine: fail closed like a handler that throws, rather than
+      // surfacing an error the caller has to special-case.
+      return Future<PluginInvokeResult>.value(const PluginInvokeResult());
+    }
+    final previous = sandbox.tail;
+    final release = Completer<void>();
+    sandbox.tail = release.future;
+    sandbox.pending += 1;
+    return previous
+        .then((_) => _invoke(sandbox, record, handler, payload))
+        .whenComplete(() {
+      sandbox.pending -= 1;
+      // forget() may have raced this run; it asked to be cleaned up at the end.
+      if (sandbox.retiring && sandbox.pending == 0) {
+        // Only untrack our own entry — a reinstall may already have installed a
+        // fresh sandbox under the same id.
+        if (identical(_sandboxes[record.manifest.id], sandbox)) {
+          _sandboxes.remove(record.manifest.id);
+        }
+        sandbox.dispose();
+      }
+      if (!release.isCompleted) release.complete();
     });
   }
 
-  /// Actual handler execution. Only called through [invoke]'s serialization
-  /// queue so the single shared runtime is never used by two handlers at once.
+  /// Actual handler execution. Only called through [invoke]'s per-plugin queue
+  /// so one context is never used by two of its own handlers at once.
   Future<PluginInvokeResult> _invoke(
+    _PluginSandbox sandbox,
     PluginRecord record,
     String handler, [
     Map<String, dynamic> payload = const <String, dynamic>{},
@@ -270,19 +335,26 @@ $source
 var __todoPayload = JSON.parse($payloadLiteral);
 __todoRunHandler('$handler', __todoPayload);
 ''';
-      _runtime.evaluate(code);
+      sandbox.runtime.evaluate(code);
 
       // Drive async work: pump microtasks, dispatch netFetch intents through
       // the host's single gateway, settle the JS Promises, repeat until the
       // handler settles or the safety timeout fires.
-      final error = await _driveAsync(pluginId);
-      // Nobody is waiting on the driver any more; drop dangling wake waiters.
-      _wakeWaiters.clear();
+      String? error;
+      try {
+        error = await _driveAsync(sandbox, pluginId);
+      } finally {
+        // The run owns its stream subscriptions and wake waiters; nothing may
+        // outlive it, even when the driver throws.
+        sandbox.endRun();
+      }
 
       // Collect the final handler state and all intents produced.
-      final stateRaw = _runtime.evaluate('JSON.stringify(__TODO_ASYNC_STATE__)').stringResult;
+      final stateRaw =
+          sandbox.runtime.evaluate('JSON.stringify(__TODO_ASYNC_STATE__)').stringResult;
       final state = jsonDecode(stateRaw) as Map<String, dynamic>;
-      final intentsRaw = _runtime.evaluate('JSON.stringify(__TODO_INTENTS__)').stringResult;
+      final intentsRaw =
+          sandbox.runtime.evaluate('JSON.stringify(__TODO_INTENTS__)').stringResult;
       final rawIntents = jsonDecode(intentsRaw);
 
       final outcomes = <bool>[];
@@ -337,83 +409,42 @@ __todoRunHandler('$handler', __todoPayload);
     }
   }
 
-  /// Index of the first intent the driver has not read yet. `__TODO_INTENTS__`
-  /// only ever grows, so the driver reads a tail slice instead of re-serializing
-  /// every intent (bodies included) on every tick.
-  int _intentCursor = 0;
-
-  /// Incremented whenever the host injects a result into JS. The driver waits
-  /// on this instead of polling the sandbox on a fixed timer: `evaluate` is a
-  /// synchronous FFI call, so a 100 Hz poll would keep the UI isolate busy and
-  /// starve the very request completions it is waiting for.
-  int _wakeCount = 0;
-  final List<Completer<void>> _wakeWaiters = <Completer<void>>[];
-
-  void _signalWake() {
-    _wakeCount += 1;
-    if (_wakeWaiters.isEmpty) return;
-    final waiters = List<Completer<void>>.of(_wakeWaiters);
-    _wakeWaiters.clear();
-    for (final waiter in waiters) {
-      if (!waiter.isCompleted) waiter.complete();
-    }
-  }
-
-  /// Resolves as soon as a host result lands, with [_pumpInterval] as a safety
-  /// net so a missed wake can never hang the handler.
-  Future<void> _awaitWake(int since) {
-    if (_wakeCount != since) return Future<void>.value();
-    final waiter = Completer<void>();
-    _wakeWaiters.add(waiter);
-    return waiter.future.timeout(_pumpInterval, onTimeout: () {});
-  }
-
-  /// Reads only the intents produced since the previous tick.
-  List<dynamic> _readIntentTail() {
-    final raw = _runtime
-        .evaluate('JSON.stringify(__TODO_INTENTS__.slice($_intentCursor))')
-        .stringResult;
-    final decoded = jsonDecode(raw);
-    if (decoded is! List) return const <dynamic>[];
-    _intentCursor += decoded.length;
-    return decoded;
-  }
-
   /// Pumps the QuickJS microtask queue and services network requests until the
   /// handler settles. Returns an error string on timeout/disable, else null.
-  Future<String?> _driveAsync(String pluginId) async {
+  Future<String?> _driveAsync(_PluginSandbox sandbox, String pluginId) async {
     final deadline = DateTime.now().add(_handlerTimeout);
     final dispatched = <String>{};
     var pendingPicks = 0;
-    _intentCursor = 0;
+    sandbox.resetForRun();
+    final generation = sandbox.generation;
 
     while (true) {
-      _runtime.executePendingJob();
+      sandbox.runtime.executePendingJob();
 
-      final stateRaw = _runtime.evaluate('JSON.stringify(__TODO_ASYNC_STATE__)').stringResult;
+      final stateRaw = sandbox.runtime
+          .evaluate('JSON.stringify(__TODO_ASYNC_STATE__)')
+          .stringResult;
       final state = jsonDecode(stateRaw) as Map<String, dynamic>;
       if (state['done'] == true) return null;
 
       // Network module off => abort everything, sandbox goes fully local.
       final enabled = _networkEnabled?.call() ?? true;
       if (!enabled) {
-        _runtime.evaluate('__todoSettleAll(false, "gateway disabled")');
-        _runtime.executePendingJob();
+        sandbox.settleAll(generation, false, 'gateway disabled');
         return 'gateway disabled';
       }
 
       // A file picker blocks on the user, not the network. Pause the deadline
       // while a pick is outstanding so a slow chooser is not a "timeout".
       if (pendingPicks == 0 && DateTime.now().isAfter(deadline)) {
-        _runtime.evaluate('__todoSettleAll(false, "handler timeout")');
-        _runtime.executePendingJob();
+        sandbox.settleAll(generation, false, 'handler timeout');
         return 'handler timeout';
       }
 
       // Dispatch new network calls and host RPCs. These are consumed here; none
       // is applied by AppState.
-      final wakes = _wakeCount;
-      for (final item in _readIntentTail()) {
+      final wakes = sandbox.wakeCount;
+      for (final item in sandbox.readIntentTail()) {
         if (item is! Map) continue;
         final op = item['op'];
         if (op != 'netFetch' && op != 'netStream' && op != 'hostCall') continue;
@@ -427,25 +458,27 @@ __todoRunHandler('$handler', __todoPayload);
         // the spec so it can only reach its own files.
         spec['__pluginId'] = pluginId;
         if (op == 'netFetch') {
-          _dispatchFetch(spec, requestId);
+          _dispatchFetch(sandbox, generation, spec, requestId);
         } else if (op == 'netStream') {
-          _dispatchStream(spec, requestId);
+          _dispatchStream(sandbox, generation, spec, requestId);
         } else {
           final method = spec['method'] as String? ?? '';
           if (method == 'fs.pick') pendingPicks++;
-          _dispatchHostCall(spec, requestId, pluginId, () {
+          _dispatchHostCall(sandbox, generation, spec, requestId, pluginId, () {
             if (method == 'fs.pick' && pendingPicks > 0) pendingPicks--;
           });
         }
       }
 
-      await _awaitWake(wakes);
+      await sandbox.awaitWake(wakes, _pumpInterval);
     }
   }
 
   /// Runs one generic host RPC (fs.*, remote.request, job.start) and settles
   /// the JS Promise with the returned map. A missing handler fails closed.
   void _dispatchHostCall(
+    _PluginSandbox sandbox,
+    int generation,
     Map<String, dynamic> spec,
     String requestId,
     String pluginId,
@@ -453,7 +486,8 @@ __todoRunHandler('$handler', __todoPayload);
   ) {
     final handler = _hostCallHandler;
     if (handler == null) {
-      _settleHostLater(requestId, false, <String, dynamic>{'error': 'host call unavailable'});
+      sandbox.settleValue(
+          generation, requestId, false, <String, dynamic>{'error': 'host call unavailable'});
       onSettled();
       return;
     }
@@ -463,72 +497,68 @@ __todoRunHandler('$handler', __todoPayload);
         : <String, dynamic>{};
     handler(method, args, pluginId).then(
       (value) {
-        _settleHostLater(requestId, true, value);
+        sandbox.settleValue(generation, requestId, true, value);
         onSettled();
       },
       onError: (Object e) {
-        _settleHostLater(requestId, false, <String, dynamic>{'error': '$e'});
+        sandbox.settleValue(
+            generation, requestId, false, <String, dynamic>{'error': '$e'});
         onSettled();
       },
     );
   }
 
-  void _settleHostLater(String requestId, bool ok, Map<String, dynamic> payload) {
-    final payloadLit = jsonEncode(jsonEncode(payload));
-    _runtime.evaluate('__todoSettleValue(${jsonEncode(requestId)}, $ok, $payloadLit)');
-    _runtime.executePendingJob();
-    _signalWake();
-  }
-
   /// Sends one gateway request (fire-and-forget) and injects its outcome back
   /// into JS as a Promise settlement. A missing fetcher rejects immediately so
   /// an unconfigured runtime never hangs.
-  void _dispatchFetch(Map<String, dynamic> spec, String requestId) {
+  void _dispatchFetch(
+    _PluginSandbox sandbox,
+    int generation,
+    Map<String, dynamic> spec,
+    String requestId,
+  ) {
     final fetcher = _fetcher;
     if (fetcher == null) {
-      _settleLater(requestId, false, HttpFetchResult.error('network gateway unavailable'));
+      sandbox.settleFetch(generation, requestId,
+          HttpFetchResult.error('network gateway unavailable'));
       return;
     }
     fetcher(spec).then(
-      (result) => _settleLater(requestId, result.ok, result),
-      onError: (Object e) => _settleLater(requestId, false, HttpFetchResult.error('$e')),
+      (result) => sandbox.settleFetch(generation, requestId, result),
+      onError: (Object e) =>
+          sandbox.settleFetch(generation, requestId, HttpFetchResult.error('$e')),
     );
   }
 
   /// Subscribes to a gateway chunk stream and pushes every decoded chunk into
   /// the JS async iterator buffer, closing it on done/error. Each injection
   /// pumps the microtask queue so `for await` advances.
-  void _dispatchStream(Map<String, dynamic> spec, String requestId) {
+  ///
+  /// The subscription belongs to this handler run: once the driver leaves, no
+  /// JS promise is listening any more, so it is cancelled rather than left to
+  /// deliver chunks into a context that has moved on.
+  void _dispatchStream(
+    _PluginSandbox sandbox,
+    int generation,
+    Map<String, dynamic> spec,
+    String requestId,
+  ) {
     final streamer = _streamer;
     if (streamer == null) {
-      _pushChunk(requestId, null, true, 'streaming gateway unavailable');
+      sandbox.pushChunk(generation, requestId, null, true, 'streaming gateway unavailable');
       return;
     }
     try {
-      streamer(spec).listen(
-        (chunk) => _pushChunk(requestId, chunk as String?, false, null),
-        onError: (Object e) => _pushChunk(requestId, null, true, '$e'),
-        onDone: () => _pushChunk(requestId, null, true, null),
+      final subscription = streamer(spec).listen(
+        (chunk) => sandbox.pushChunk(generation, requestId, chunk as String?, false, null),
+        onError: (Object e) =>
+            sandbox.pushChunk(generation, requestId, null, true, '$e'),
+        onDone: () => sandbox.pushChunk(generation, requestId, null, true, null),
       );
+      sandbox.streams.add(subscription);
     } catch (e) {
-      _pushChunk(requestId, null, true, '$e');
+      sandbox.pushChunk(generation, requestId, null, true, '$e');
     }
-  }
-
-  void _pushChunk(String requestId, String? chunk, bool done, String? error) {
-    final id = jsonEncode(requestId);
-    final chunkLit = chunk == null ? 'null' : jsonEncode(chunk);
-    final errorLit = error == null ? 'null' : jsonEncode(error);
-    _runtime.evaluate('__todoPushChunk($id, $chunkLit, $done, $errorLit)');
-    _runtime.executePendingJob();
-    _signalWake();
-  }
-
-  void _settleLater(String requestId, bool ok, HttpFetchResult result) {
-    final payload = jsonEncode(jsonEncode(result.toJson()));
-    _runtime.evaluate('__todoSettle(${jsonEncode(requestId)}, $ok, $payload)');
-    _runtime.executePendingJob();
-    _signalWake();
   }
 
   /// Loads a plugin module and returns its static `contributes` block.
@@ -540,8 +570,167 @@ __todoRunHandler('$handler', __todoPayload);
   }
 
   void dispose() {
-    _jsRuntime?.evaluate('close();');
-    _jsRuntime = null;
+    for (final sandbox in _sandboxes.values.toList()) {
+      sandbox.dispose();
+    }
+    _sandboxes.clear();
+  }
+}
+
+/// One plugin's QuickJS context plus everything the async driver tracks for it.
+///
+/// The driver state used to live on [PluginRuntime] because there was a single
+/// shared context: one intent cursor, one wake counter, one serialization lock.
+/// That made every plugin wait behind every other one, so a handler that never
+/// settled stalled the whole app. Each sandbox now owns its own copy, which is
+/// what lets two plugins wait for their network results independently.
+class _PluginSandbox {
+  _PluginSandbox(this.runtime);
+
+  final JavascriptRuntime runtime;
+
+  /// Handler runs of THIS plugin, one at a time. Two runs of one plugin share a
+  /// context, so the globals `__TODO_SNAPSHOT__`, `__TODO_INTENTS__` and
+  /// `__TODO_ASYNC_STATE__` would otherwise collide mid-flight.
+  Future<void> tail = Future<void>.value();
+
+  /// Handler runs queued or executing on this context. A sandbox is never
+  /// freed while it is greater than zero, and the last run out disposes it if
+  /// [retiring] was set meanwhile.
+  int pending = 0;
+
+  /// Set by [PluginRuntime.forget] when the plugin is dropped mid-run; the run
+  /// frees the context as it finishes instead of having it pulled away.
+  bool retiring = false;
+
+  /// True once the native runtime has been freed. Blocks every later injection.
+  bool disposed = false;
+
+  /// Index of the first intent the driver has not read yet. `__TODO_INTENTS__`
+  /// only ever grows, so the driver reads a tail slice instead of re-serializing
+  /// every intent (bodies included) on every tick.
+  int intentCursor = 0;
+
+  /// Incremented whenever the host injects a result into this context. The
+  /// driver waits on it instead of polling on a fixed timer: `evaluate` is a
+  /// synchronous FFI call, so a fast poll would keep the UI isolate busy and
+  /// starve the very request completions the handler is waiting for.
+  int wakeCount = 0;
+  final List<Completer<void>> wakeWaiters = <Completer<void>>[];
+
+  /// Gateway stream subscriptions opened by the current run.
+  final List<StreamSubscription<String>> streams = <StreamSubscription<String>>[];
+
+  /// Bumped when a handler run starts and again when it ends. Host injections
+  /// carry the run they were dispatched under and drop themselves once it is not
+  /// the current one, so a response that lands after its handler settled or
+  /// timed out can neither wake a driver that is gone nor leak into the *next*
+  /// run of this plugin.
+  int generation = 0;
+
+  /// Rewinds the intent cursor for a new run: the injected bundle rebuilds
+  /// `__TODO_INTENTS__` from scratch, so the driver starts reading at zero again.
+  void resetForRun() {
+    intentCursor = 0;
+  }
+
+  /// Releases everything the run held: subscriptions are cancelled, waiters are
+  /// completed rather than abandoned, and the run is closed so no further
+  /// injection can reach it.
+  void endRun() {
+    generation += 1;
+    for (final subscription in streams) {
+      unawaited(subscription.cancel());
+    }
+    streams.clear();
+    final waiters = List<Completer<void>>.of(wakeWaiters);
+    wakeWaiters.clear();
+    for (final waiter in waiters) {
+      if (!waiter.isCompleted) waiter.complete();
+    }
+  }
+
+  /// Wakes the driver after an injection landed.
+  void _signalWake() {
+    wakeCount += 1;
+    if (wakeWaiters.isEmpty) return;
+    final waiters = List<Completer<void>>.of(wakeWaiters);
+    wakeWaiters.clear();
+    for (final waiter in waiters) {
+      if (!waiter.isCompleted) waiter.complete();
+    }
+  }
+
+  /// Resolves as soon as a host result lands, with [pumpInterval] as a safety
+  /// net so a missed wake can never hang the handler.
+  Future<void> awaitWake(int since, Duration pumpInterval) {
+    if (wakeCount != since) return Future<void>.value();
+    final waiter = Completer<void>();
+    wakeWaiters.add(waiter);
+    return waiter.future.timeout(pumpInterval, onTimeout: () {});
+  }
+
+  /// Reads only the intents produced since the previous tick.
+  List<dynamic> readIntentTail() {
+    final raw = runtime
+        .evaluate('JSON.stringify(__TODO_INTENTS__.slice($intentCursor))')
+        .stringResult;
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) return const <dynamic>[];
+    intentCursor += decoded.length;
+    return decoded;
+  }
+
+  /// True while injections for run [run] still have somewhere to go.
+  bool _accepts(int run) => !disposed && run == generation;
+
+  /// Evaluates [code] and pumps the microtask queue so the handler advances,
+  /// then wakes whoever is waiting on this context.
+  void _inject(String code) {
+    runtime.evaluate(code);
+    runtime.executePendingJob();
+    _signalWake();
+  }
+
+  void settleAll(int run, bool ok, String reason) {
+    if (!_accepts(run)) return;
+    _inject('__todoSettleAll($ok, ${jsonEncode(reason)})');
+  }
+
+  void settleFetch(int run, String requestId, HttpFetchResult result) {
+    if (!_accepts(run)) return;
+    final payload = jsonEncode(jsonEncode(result.toJson()));
+    _inject('__todoSettle(${jsonEncode(requestId)}, ${result.ok}, $payload)');
+  }
+
+  void settleValue(int run, String requestId, bool ok, Map<String, dynamic> payload) {
+    if (!_accepts(run)) return;
+    final payloadLit = jsonEncode(jsonEncode(payload));
+    _inject('__todoSettleValue(${jsonEncode(requestId)}, $ok, $payloadLit)');
+  }
+
+  void pushChunk(
+      int run, String requestId, String? chunk, bool done, String? error) {
+    if (!_accepts(run)) return;
+    final id = jsonEncode(requestId);
+    final chunkLit = chunk == null ? 'null' : jsonEncode(chunk);
+    final errorLit = error == null ? 'null' : jsonEncode(error);
+    _inject('__todoPushChunk($id, $chunkLit, $done, $errorLit)');
+  }
+
+  /// Frees the native runtime. flutter_js' `QuickJsRuntime2.dispose()` releases
+  /// both its `JSContext` and its `JSRuntime`, which the old shared-runtime
+  /// teardown never did.
+  void dispose() {
+    if (disposed) return;
+    disposed = true;
+    endRun();
+    try {
+      runtime.dispose();
+    } catch (_) {
+      // Teardown must not break the host: a leaked heap is a memory regression,
+      // never a safety one.
+    }
   }
 }
 
