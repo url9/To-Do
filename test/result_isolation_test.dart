@@ -86,7 +86,7 @@ class _CapturingRuntime extends FlutterJsPlatformEmpty {
     if (code.contains('JSON.stringify(__TODO_ASYNC_STATE__)')) {
       return JsEvalResult('{"done":true,"value":null,"error":null}', null);
     }
-    if (code.contains('JSON.stringify(__TODO_INTENTS__)')) {
+    if (code.contains('__TODO_INTENTS__')) {
       return JsEvalResult('[]', null);
     }
     return JsEvalResult('', null);

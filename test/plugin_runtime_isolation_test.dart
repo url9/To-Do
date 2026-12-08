@@ -33,7 +33,7 @@ class _LastWriteWinsRuntime extends FlutterJsPlatformEmpty {
     if (code.contains('JSON.stringify(__TODO_ASYNC_STATE__)')) {
       return JsEvalResult(jsonEncode(_state), null);
     }
-    if (code.contains('JSON.stringify(__TODO_INTENTS__)')) {
+    if (code.contains('__TODO_INTENTS__')) {
       return JsEvalResult('[]', null);
     }
     return JsEvalResult('', null);

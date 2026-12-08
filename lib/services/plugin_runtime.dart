@@ -18,8 +18,12 @@ const String kProtocolAsset = '$kBridgeDir/protocol.json';
 /// handler that awaits a never-settling Promise from hanging the host.
 const Duration kHandlerTimeout = Duration(seconds: 30);
 
-/// How long the driver waits between microtask pumps while waiting on network.
-const Duration kPumpInterval = Duration(milliseconds: 10);
+/// Safety-net period the async driver waits for a host result before re-checking
+/// the sandbox. Not a poll rate: every result injection wakes the driver
+/// immediately, so this only guards against a missed wake. A tight loop here
+/// would keep the UI isolate busy inside synchronous QuickJS `evaluate` calls
+/// and starve the very request completions the handler is waiting for.
+const Duration kPumpInterval = Duration(milliseconds: 250);
 
 /// Result of invoking a plugin handler.
 ///
@@ -272,6 +276,8 @@ __todoRunHandler('$handler', __todoPayload);
       // the host's single gateway, settle the JS Promises, repeat until the
       // handler settles or the safety timeout fires.
       final error = await _driveAsync(pluginId);
+      // Nobody is waiting on the driver any more; drop dangling wake waiters.
+      _wakeWaiters.clear();
 
       // Collect the final handler state and all intents produced.
       final stateRaw = _runtime.evaluate('JSON.stringify(__TODO_ASYNC_STATE__)').stringResult;
@@ -331,12 +337,55 @@ __todoRunHandler('$handler', __todoPayload);
     }
   }
 
+  /// Index of the first intent the driver has not read yet. `__TODO_INTENTS__`
+  /// only ever grows, so the driver reads a tail slice instead of re-serializing
+  /// every intent (bodies included) on every tick.
+  int _intentCursor = 0;
+
+  /// Incremented whenever the host injects a result into JS. The driver waits
+  /// on this instead of polling the sandbox on a fixed timer: `evaluate` is a
+  /// synchronous FFI call, so a 100 Hz poll would keep the UI isolate busy and
+  /// starve the very request completions it is waiting for.
+  int _wakeCount = 0;
+  final List<Completer<void>> _wakeWaiters = <Completer<void>>[];
+
+  void _signalWake() {
+    _wakeCount += 1;
+    if (_wakeWaiters.isEmpty) return;
+    final waiters = List<Completer<void>>.of(_wakeWaiters);
+    _wakeWaiters.clear();
+    for (final waiter in waiters) {
+      if (!waiter.isCompleted) waiter.complete();
+    }
+  }
+
+  /// Resolves as soon as a host result lands, with [_pumpInterval] as a safety
+  /// net so a missed wake can never hang the handler.
+  Future<void> _awaitWake(int since) {
+    if (_wakeCount != since) return Future<void>.value();
+    final waiter = Completer<void>();
+    _wakeWaiters.add(waiter);
+    return waiter.future.timeout(_pumpInterval, onTimeout: () {});
+  }
+
+  /// Reads only the intents produced since the previous tick.
+  List<dynamic> _readIntentTail() {
+    final raw = _runtime
+        .evaluate('JSON.stringify(__TODO_INTENTS__.slice($_intentCursor))')
+        .stringResult;
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) return const <dynamic>[];
+    _intentCursor += decoded.length;
+    return decoded;
+  }
+
   /// Pumps the QuickJS microtask queue and services network requests until the
   /// handler settles. Returns an error string on timeout/disable, else null.
   Future<String?> _driveAsync(String pluginId) async {
     final deadline = DateTime.now().add(_handlerTimeout);
     final dispatched = <String>{};
     var pendingPicks = 0;
+    _intentCursor = 0;
 
     while (true) {
       _runtime.executePendingJob();
@@ -361,39 +410,36 @@ __todoRunHandler('$handler', __todoPayload);
         return 'handler timeout';
       }
 
-      // Drain the intent queue: dispatch new network calls and host RPCs. These
-      // are consumed here; none is applied by AppState.
-      final intentsRaw = _runtime.evaluate('JSON.stringify(__TODO_INTENTS__)').stringResult;
-      final intents = jsonDecode(intentsRaw);
-      if (intents is List) {
-        for (final item in intents) {
-          if (item is! Map) continue;
-          final op = item['op'];
-          if (op != 'netFetch' && op != 'netStream' && op != 'hostCall') continue;
-          final args = item['args'];
-          if (args is! Map) continue;
-          final spec = Map<String, dynamic>.from(args);
-          final requestId = spec['requestId'] as String?;
-          if (requestId == null || dispatched.contains(requestId)) continue;
-          dispatched.add(requestId);
-          // Caller identity is host-owned: overwrite anything a plugin put in
-          // the spec so it can only reach its own files.
-          spec['__pluginId'] = pluginId;
-          if (op == 'netFetch') {
-            _dispatchFetch(spec, requestId);
-          } else if (op == 'netStream') {
-            _dispatchStream(spec, requestId);
-          } else {
-            final method = spec['method'] as String? ?? '';
-            if (method == 'fs.pick') pendingPicks++;
-            _dispatchHostCall(spec, requestId, pluginId, () {
-              if (method == 'fs.pick' && pendingPicks > 0) pendingPicks--;
-            });
-          }
+      // Dispatch new network calls and host RPCs. These are consumed here; none
+      // is applied by AppState.
+      final wakes = _wakeCount;
+      for (final item in _readIntentTail()) {
+        if (item is! Map) continue;
+        final op = item['op'];
+        if (op != 'netFetch' && op != 'netStream' && op != 'hostCall') continue;
+        final args = item['args'];
+        if (args is! Map) continue;
+        final spec = Map<String, dynamic>.from(args);
+        final requestId = spec['requestId'] as String?;
+        if (requestId == null || dispatched.contains(requestId)) continue;
+        dispatched.add(requestId);
+        // Caller identity is host-owned: overwrite anything a plugin put in
+        // the spec so it can only reach its own files.
+        spec['__pluginId'] = pluginId;
+        if (op == 'netFetch') {
+          _dispatchFetch(spec, requestId);
+        } else if (op == 'netStream') {
+          _dispatchStream(spec, requestId);
+        } else {
+          final method = spec['method'] as String? ?? '';
+          if (method == 'fs.pick') pendingPicks++;
+          _dispatchHostCall(spec, requestId, pluginId, () {
+            if (method == 'fs.pick' && pendingPicks > 0) pendingPicks--;
+          });
         }
       }
 
-      await Future<void>.delayed(_pumpInterval);
+      await _awaitWake(wakes);
     }
   }
 
@@ -431,6 +477,7 @@ __todoRunHandler('$handler', __todoPayload);
     final payloadLit = jsonEncode(jsonEncode(payload));
     _runtime.evaluate('__todoSettleValue(${jsonEncode(requestId)}, $ok, $payloadLit)');
     _runtime.executePendingJob();
+    _signalWake();
   }
 
   /// Sends one gateway request (fire-and-forget) and injects its outcome back
@@ -474,12 +521,14 @@ __todoRunHandler('$handler', __todoPayload);
     final errorLit = error == null ? 'null' : jsonEncode(error);
     _runtime.evaluate('__todoPushChunk($id, $chunkLit, $done, $errorLit)');
     _runtime.executePendingJob();
+    _signalWake();
   }
 
   void _settleLater(String requestId, bool ok, HttpFetchResult result) {
     final payload = jsonEncode(jsonEncode(result.toJson()));
     _runtime.evaluate('__todoSettle(${jsonEncode(requestId)}, $ok, $payload)');
     _runtime.executePendingJob();
+    _signalWake();
   }
 
   /// Loads a plugin module and returns its static `contributes` block.
