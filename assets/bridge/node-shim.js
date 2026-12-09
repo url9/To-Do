@@ -103,9 +103,23 @@ function __todoFetchSpec(url, opts) {
   return spec;
 }
 
+/**
+ * Normalizes a host settlement payload. The host injects a JSON object literal,
+ * but a payload may also arrive as an escaped JSON string (older hosts
+ * double-encoded it) or as a bare reason (`__todoSettleAll(false, "timeout")`).
+ * Reading `payload.status` off any of those silently yields an empty Response,
+ * so every settle entry point funnels through here first.
+ */
+function __todoPayload(payload) {
+  if (typeof payload !== 'string') return payload || {};
+  var text = payload.trim();
+  if (text.charAt(0) !== '{' && text.charAt(0) !== '[') return { error: text };
+  try { return JSON.parse(text); } catch (e) { return {}; }
+}
+
 /** Response-like object so `await fetch(url).then(r => r.json())` works. */
 function __todoResponse(payload) {
-  payload = payload || {};
+  payload = __todoPayload(payload);
   var text = payload.body == null ? '' : String(payload.body);
   var resp = {
     ok: !!payload.ok,
@@ -133,6 +147,7 @@ function __todoResponse(payload) {
 function __todoSettle(requestId, ok, payload) {
   var pending = __TODO_ASYNC_PENDING__[requestId];
   if (!pending) return;
+  payload = __todoPayload(payload);
   delete __TODO_ASYNC_PENDING__[requestId];
   if (ok) {
     pending.resolve(__todoResponse(payload));
@@ -148,6 +163,7 @@ function __todoSettle(requestId, ok, payload) {
 function __todoSettleValue(requestId, ok, payload) {
   var pending = __TODO_ASYNC_PENDING__[requestId];
   if (!pending) return;
+  payload = __todoPayload(payload);
   delete __TODO_ASYNC_PENDING__[requestId];
   if (ok) {
     pending.resolve(payload);
@@ -161,6 +177,7 @@ function __todoSettleValue(requestId, ok, payload) {
  * Rejects fetch/batch/hostCall Promises AND closes all streams.
  */
 function __todoSettleAll(ok, payload) {
+  payload = __todoPayload(payload);
   var keys = Object.keys(__TODO_ASYNC_PENDING__);
   for (var i = 0; i < keys.length; i++) __todoSettle(keys[i], ok, payload);
   var reason = payload && payload.error ? payload.error : 'network closed';

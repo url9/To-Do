@@ -118,8 +118,9 @@
     // info and a privileged storage.admin surface; 3.4 adds secrets/remotes,
     // crypto, binary net, fs handles, jobs, notifications and cache (all
     // non-breaking); 3.5 scopes HTTP results and OAuth results per plugin;
-    // 3.6 re-validates every redirect host-side (no JS surface change).
-    version: '3.6.0',
+    // 3.6 re-validates every redirect host-side (no JS surface change); 3.6.1
+    // fixes how host results are encoded into the sandbox (object, not string).
+    version: '3.6.1',
 
     // ---- Tasks ------------------------------------------------------------
     tasks: {

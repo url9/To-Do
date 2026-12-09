@@ -215,7 +215,7 @@ returns; each returns `{ op, ok: true }`.
 | `capabilities` | `get`, `has` (API 3.5; what works on this platform) |
 | `notify` | `show`, `clear` (API 3.4; gated by the Notifications switch in API 3.5) |
 
-The top-level `version` string is the host API version (`3.6.0`), on its own
+The top-level `version` string is the host API version (`3.6.1`), on its own
 semantic-version track independent of the app version.
 
 ### Tasks & lists (namespace `tasks` / `lists`)
@@ -472,6 +472,33 @@ the request. Now the host transport takes the automatic jump away from
 Nothing changes in JS: no method, option or field is added. A plugin that
 already worked keeps working — it can simply no longer be redirected off the
 allow-list.
+
+#### How a host result reaches a Promise (API 3.6.1)
+
+Every settle injection is a **JSON object literal**, the same shape the snapshot
+result tables use:
+
+```js
+__todoSettle("net_1", true,  { ok: true, status: 200, body: "...", headers: {} });
+__todoSettleValue("net_2", true, { ok: true, handleId: "h7", size: 42 });
+__todoSettleAll(false, { error: "gateway disabled" });
+```
+
+`net.fetch` / `net.batch` resolve with a Response built from that object, so
+`status`, `headers`, `text()` and `json()` are real; `net.remote`, `fs.*` and
+`job.start` resolve with the raw map. A rejection takes its message from
+`payload.error`, which is why a closed gateway says `gateway disabled` and an
+abandoned handler says `handler timeout` instead of a generic `network request
+failed`.
+
+Before 3.6.1 the host escaped these payloads one extra time, so the sandbox
+received a *string*: every Response came back as `{ok: false, status: 0, body:
+''}` and error reasons were lost. The shim now normalizes a payload that arrives
+as a JSON string (or as a bare reason) before it reads anything, so an older host
+build degrades to the same working values instead of an empty response.
+
+Note the one place that still uses double encoding: `__TODO_SNAPSHOT__`, which is
+declared as a JSON string and parsed by the bridge (`typeof raw === 'string'`).
 
 ### Secrets & declarative remotes (API 3.4)
 

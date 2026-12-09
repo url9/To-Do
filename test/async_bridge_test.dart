@@ -71,7 +71,7 @@ void main() {
         }));
       ''');
       final value = jsonDecode(out) as Map<String, dynamic>;
-      expect(value['version'], '3.6.0');
+      expect(value['version'], '3.6.1');
       expect(value['flat'], 'undefined', reason: 'flat API must be gone in v3');
       expect(value['tasksAll'], 'function');
       expect(value['netFetch'], 'function');
@@ -159,6 +159,69 @@ void main() {
       expect(value['ok'], isTrue);
       expect(value['status'], 200);
       expect(value['name'], 'Ada');
+    });
+
+    // The host injects an object literal, but a payload can also arrive as an
+    // escaped JSON string (hosts used to encode it twice) or as a bare reason.
+    // Reading `payload.status` off either of those silently produced an empty
+    // Response, so the shim normalizes before it looks at anything.
+    test('__todoSettle accepts an escaped JSON string payload', () {
+      final out = runNode('''
+        fetch('https://api.example.com/me').then(function (r) {
+          return r.json().then(function (j) {
+            console.log(JSON.stringify({ ok: r.ok, status: r.status, name: j.name }));
+          });
+        });
+        var id = __TODO_INTENTS__[0]['args']['requestId'];
+        __todoSettle(id, true, JSON.stringify({ ok: true, status: 200, body: '{"name":"Ada"}' }));
+      ''');
+      final value = jsonDecode(out) as Map<String, dynamic>;
+      expect(value['ok'], isTrue);
+      expect(value['status'], 200);
+      expect(value['name'], 'Ada');
+    });
+
+    test('__todoSettle rejects with the payload error, not a generic text', () {
+      final out = runNode('''
+        fetch('https://api.example.com/me').catch(function (e) {
+          console.log(JSON.stringify({ message: e.message }));
+        });
+        var id = __TODO_INTENTS__[0]['args']['requestId'];
+        __todoSettle(id, false, JSON.stringify({ error: 'redirect not allowed: host not allowed' }));
+      ''');
+      expect(
+        (jsonDecode(out) as Map<String, dynamic>)['message'],
+        'redirect not allowed: host not allowed',
+      );
+    });
+
+    test('__todoSettleValue accepts a string payload and resolves the raw value',
+        () {
+      final out = runNode('''
+        TodoBridge.net.remote('cos', '/put', { key: 'a' }).then(function (r) {
+          console.log(JSON.stringify({ status: r.status, fileId: r.fileId }));
+        });
+        var id = __TODO_INTENTS__[0]['args']['requestId'];
+        __todoSettleValue(id, true, JSON.stringify({ ok: true, status: 200, fileId: 'f9' }));
+      ''');
+      final value = jsonDecode(out) as Map<String, dynamic>;
+      expect(value['status'], 200);
+      expect(value['fileId'], 'f9');
+    });
+
+    test('__todoSettleAll turns a bare reason string into the rejection message',
+        () {
+      final out = runNode('''
+        fetch('https://a.example.com/1').catch(function (e) {
+          console.log(JSON.stringify({ message: e.message }));
+        });
+        __todoSettleAll(false, 'handler timeout');
+      ''');
+      expect(
+        (jsonDecode(out) as Map<String, dynamic>)['message'],
+        'handler timeout',
+        reason: 'the reason the host gave must reach the plugin',
+      );
     });
 
     test('net.batch drives parallel requests through the same proxy', () {

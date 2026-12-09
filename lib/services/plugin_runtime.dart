@@ -692,20 +692,28 @@ class _PluginSandbox {
     _signalWake();
   }
 
+  /// Injection contract for host results: the payload is a **single-encoded**
+  /// JSON value, so the expression the sandbox evaluates is a plain JS object
+  /// literal (`{"ok":true,"status":200,...}`). That is how `__TODO_HTTP_RESULTS__`
+  /// is injected too, and how the shim reads it (`payload.status`, `payload.error`).
+  /// Double-encoding here would hand the shim a string and silently flatten every
+  /// Response to `{ok:false, status:0, body:''}`. `__TODO_SNAPSHOT__` is the one
+  /// deliberately double-encoded value, paired with `JSON.parse` in the bridge.
   void settleAll(int run, bool ok, String reason) {
     if (!_accepts(run)) return;
-    _inject('__todoSettleAll($ok, ${jsonEncode(reason)})');
+    final payload = jsonEncode(<String, String>{'error': reason});
+    _inject('__todoSettleAll($ok, $payload)');
   }
 
   void settleFetch(int run, String requestId, HttpFetchResult result) {
     if (!_accepts(run)) return;
-    final payload = jsonEncode(jsonEncode(result.toJson()));
+    final payload = jsonEncode(result.toJson());
     _inject('__todoSettle(${jsonEncode(requestId)}, ${result.ok}, $payload)');
   }
 
   void settleValue(int run, String requestId, bool ok, Map<String, dynamic> payload) {
     if (!_accepts(run)) return;
-    final payloadLit = jsonEncode(jsonEncode(payload));
+    final payloadLit = jsonEncode(payload);
     _inject('__todoSettleValue(${jsonEncode(requestId)}, $ok, $payloadLit)');
   }
 

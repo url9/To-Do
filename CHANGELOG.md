@@ -5,6 +5,35 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.1] - 2026-12-09
+
+### Fixed (Bridge API 3.6.1, non-breaking)
+
+- **A gateway response arrived empty.** `_PluginSandbox.settleFetch` and
+  `settleValue` encoded their payload twice (`jsonEncode(jsonEncode(map))`), so
+  the sandbox evaluated a *string* where the shim reads an object: `payload.status`,
+  `payload.body` and `payload.headers` were `undefined` and every `net.fetch` /
+  `net.batch` / `net.remote` response settled as `{ok: false, status: 0, body: ''}`,
+  while `fs.*` and `job.start` resolved with a string instead of a map. Both now
+  inject a single-encoded JSON object, the same shape `__TODO_HTTP_RESULTS__`
+  already uses. (`__TODO_SNAPSHOT__` stays double-encoded on purpose — the bridge
+  parses it back with `JSON.parse`.)
+- **The reason a run was abandoned was lost.** `settleAll` injected the shutdown
+  reason as a bare string, so `payload.error` was `undefined` and a plugin saw
+  `network request failed` / `network closed` instead of `gateway disabled` or
+  `handler timeout`. The reason now travels as `{ error: <reason> }`.
+- **The shim normalizes what a host hands it.** A new `__todoPayload` runs at every
+  settle entry point (`__todoSettle`, `__todoSettleValue`, `__todoSettleAll`,
+  `__todoResponse`) and accepts an object, an escaped JSON string or a bare reason,
+  so an older host build degrades to working values rather than an empty Response.
+- **Why the suites missed it:** a Dart test only asserted on the string the host
+  built and a Node test only asserted on the object it was handed by hand, so the
+  two halves agreed with themselves and not with each other.
+  `test/settle_payload_contract_test.dart` now closes that gap: the real
+  `PluginRuntime` produces the real injection, and the shipped shim evaluates it in
+  Node, asserting the plugin-visible `status` / `body` / rejection message. Each
+  assertion fails against the pre-fix encoding.
+
 ## [0.19.0] - 2026-12-08
 
 ### Changed (Bridge API 3.6.0, non-breaking)
