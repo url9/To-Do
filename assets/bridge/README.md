@@ -181,7 +181,7 @@ synchronous and crash-safe: a plugin never calls Dart directly. It reads a
 snapshot and records **intents** that the host validates and applies after the
 handler returns. A throwing or malformed plugin cannot corrupt host state.
 
-## Host API — `require('todo')` (v3.6)
+## Host API — `require('todo')` (v3.7)
 
 `require('todo')` always returns the bridge object (in a plain script it is an
 empty stub; the host injects the real bridge before every handler call).
@@ -215,7 +215,7 @@ returns; each returns `{ op, ok: true }`.
 | `capabilities` | `get`, `has` (API 3.5; what works on this platform) |
 | `notify` | `show`, `clear` (API 3.4; gated by the Notifications switch in API 3.5) |
 
-The top-level `version` string is the host API version (`3.6.1`), on its own
+The top-level `version` string is the host API version (`3.7.0`), on its own
 semantic-version track independent of the app version.
 
 ### Tasks & lists (namespace `tasks` / `lists`)
@@ -499,6 +499,36 @@ build degrades to the same working values instead of an empty response.
 
 Note the one place that still uses double encoding: `__TODO_SNAPSHOT__`, which is
 declared as a JSON string and parsed by the bridge (`typeof raw === 'string'`).
+
+#### Every plugin runs on its own host isolate (API 3.7)
+
+Since API 3.5 each plugin had its own QuickJS context; since 3.7 each of those
+contexts also runs on **its own Dart isolate**. Nothing in the JS surface
+changed — what changed is what the host can do about a handler that never
+returns:
+
+- A handler stuck in a *synchronous* loop (`while (true) {}`, a huge
+  `for`, a regex the engine cannot finish) used to block the UI isolate,
+  because `evaluate` is one synchronous call into QuickJS. It now burns CPU on
+  its own thread: the app keeps painting, scrolling and serving other plugins.
+- The host gives **one evaluation** ten seconds of JavaScript CPU time. Past
+  that it kills the worker isolate and the run fails with
+  `handler killed: exceeded 10000ms of JavaScript CPU time` — as the invoke
+  error, and as the rejection reason for any Promise the handler had open.
+- A killed sandbox is thrown away, not reused: the plugin's next handler call
+  starts from a fresh context with fresh globals. No JS state survives the kill
+  (it never survived a run either), so a well-behaved plugin cannot notice.
+- The kill is a *supervisor* timeout, not a QuickJS interrupt: `timeout:` on
+  flutter_js' runtime cannot help, because its interrupt callback is Dart code
+  and the worker cannot run Dart while it is inside the native call that
+  started the loop.
+- Wall-clock time is still bounded separately: an `async` handler that awaits
+  forever is abandoned by the existing 30 s handler timeout with
+  `handler timeout`, which is a different escape hatch from this one.
+
+Cost of the model: one thread per live plugin (bounded by eight LRU contexts),
+and an isolate that is killed while inside a native call keeps its thread until
+that call returns.
 
 ### Secrets & declarative remotes (API 3.4)
 

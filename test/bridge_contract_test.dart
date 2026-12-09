@@ -98,16 +98,34 @@ void main() {
 
     test('runtime drives async handlers and chunk streams', () {
       final runtime = File('lib/services/plugin_runtime.dart').readAsStringSync();
+      // Since API 3.7 JS execution lives behind the engine seam: pumping the
+      // microtask queue and the xhr guard are in plugin_engine.dart.
+      final engine = File('lib/services/plugin_engine.dart').readAsStringSync();
       expect(runtime, contains('__todoSettle'),
           reason: 'runtime must settle plugin Promises from the host');
       expect(runtime, contains('__todoPushChunk'),
           reason: 'runtime must pump stream chunks into JS');
-      expect(runtime, contains('executePendingJob'),
+      expect(engine, contains('executePendingJob'),
           reason: 'runtime must pump the JS microtask queue');
-      expect(runtime, contains('xhr: false'),
+      expect(engine, contains('xhr: false'),
           reason: 'runtime must disable native fetch/XHR polyfills');
       expect(runtime, contains('handler timeout'),
           reason: 'runtime must bound async handler wall time');
+    });
+
+    test('plugin JavaScript runs on its own host isolate (API 3.7)', () {
+      final runtime = File('lib/services/plugin_runtime.dart').readAsStringSync();
+      final engine = File('lib/services/plugin_engine.dart').readAsStringSync();
+      expect(engine, contains('Isolate.spawn('),
+          reason: 'every plugin engine must leave the UI isolate');
+      expect(engine, contains('priority: Isolate.immediate'),
+          reason: 'a handler stuck in a synchronous loop must be killable');
+      expect(engine, contains('PluginEngineDeadException'),
+          reason: 'a killed engine must fail its handler instead of hanging it');
+      expect(runtime, isNot(contains('getJavascriptRuntime')),
+          reason: 'only the engine worker may create a QuickJS runtime');
+      expect(runtime, isNot(contains('.executePendingJob()')),
+          reason: 'the driver must not reach past the engine seam into QuickJS');
     });
 
     test('bundle assets are declared in pubspec.yaml', () {

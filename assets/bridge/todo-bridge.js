@@ -31,7 +31,10 @@
  * surface: the host now re-checks HTTPS and the allow-list on every redirect
  * hop, so an approved host cannot bounce a plugin into a forbidden one, hops
  * are capped, and Authorization / Cookie headers are dropped when a hop leaves
- * the original host.
+ * the original host. API 3.7 changes no JS surface either: the host runs each
+ * plugin on its own isolate, so a synchronous loop can no longer freeze the app
+ * and is preempted after ten seconds of JavaScript CPU time per evaluation, the
+ * sandbox is discarded and the next run starts from a clean context.
  */
 (function (global) {
   if (typeof global.__TODO_INTENTS__ === 'undefined') global.__TODO_INTENTS__ = [];
@@ -119,8 +122,10 @@
     // crypto, binary net, fs handles, jobs, notifications and cache (all
     // non-breaking); 3.5 scopes HTTP results and OAuth results per plugin;
     // 3.6 re-validates every redirect host-side (no JS surface change); 3.6.1
-    // fixes how host results are encoded into the sandbox (object, not string).
-    version: '3.6.1',
+    // fixes how host results are encoded into the sandbox (object, not string);
+    // 3.7 runs each plugin on its own host isolate, so a synchronous loop is
+    // preempted instead of freezing the app (no JS surface change).
+    version: '3.7.0',
 
     // ---- Tasks ------------------------------------------------------------
     tasks: {

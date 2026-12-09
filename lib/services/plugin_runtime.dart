@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_js/flutter_js.dart';
 import 'package:todo/models/plugin.dart';
+import 'package:todo/services/plugin_engine.dart';
 
 /// Bridge bundle assets. Kept here so the runtime and the contract tests share
 /// one definition of where the host API lives (assets/bridge/, next to
@@ -20,9 +21,9 @@ const Duration kHandlerTimeout = Duration(seconds: 30);
 
 /// Safety-net period the async driver waits for a host result before re-checking
 /// the sandbox. Not a poll rate: every result injection wakes the driver
-/// immediately, so this only guards against a missed wake. A tight loop here
-/// would keep the UI isolate busy inside synchronous QuickJS `evaluate` calls
-/// and starve the very request completions the handler is waiting for.
+/// immediately, so this only guards against a missed wake. Each tick costs a
+/// round-trip into the plugin's engine isolate, so a tight loop here would burn
+/// host CPU for nothing instead of letting the request completion arrive.
 const Duration kPumpInterval = Duration(milliseconds: 250);
 
 /// Result of invoking a plugin handler.
@@ -64,15 +65,22 @@ class PluginInvokeResult {
 /// owns the globals `__TODO_SNAPSHOT__`, `__TODO_INTENTS__` and
 /// `__TODO_ASYNC_STATE__` of its context.
 ///
-/// Isolation is cooperative, not preemptive: `evaluate` is a synchronous call
-/// into QuickJS on the UI isolate, so a handler stuck in a *synchronous* JS loop
-/// still blocks every sandbox until [_handlerTimeout] abandons it.
+/// Since API 3.7 each context also runs on its OWN host isolate
+/// ([IsolatePluginEngine]), so isolation is preemptive rather than cooperative:
+/// plugin JavaScript no longer executes on the UI isolate, and a handler stuck
+/// in a *synchronous* loop is killed once it passes [kEngineCpuBudget] instead
+/// of blocking the app until [_handlerTimeout] abandons its sandbox. A kill
+/// request against an isolate that is inside a native QuickJS call is only
+/// delivered once that call returns, so a truly endless handler costs one leaked
+/// thread until the process exits — the app and every other plugin keep running,
+/// and the offending plugin gets a fresh isolate on its next handler call.
 class PluginRuntime {
   PluginRuntime({
     Map<String, dynamic> Function()? snapshotProvider,
     Future<bool> Function(String op, Map<String, dynamic> args)? intentApplier,
     Future<String> Function(String asset)? assetLoader,
     JavascriptRuntime Function()? runtimeFactory,
+    PluginEngine Function(String pluginId)? engineFactory,
     Future<HttpFetchResult> Function(Map<String, dynamic> spec)? fetcher,
     Stream<String> Function(Map<String, dynamic> spec)? streamer,
     Future<Map<String, dynamic>> Function(
@@ -85,6 +93,7 @@ class PluginRuntime {
         _intentApplier = intentApplier,
         _assetLoader = assetLoader,
         _runtimeFactory = runtimeFactory,
+        _engineFactory = engineFactory,
         _fetcher = fetcher,
         _streamer = streamer,
         _hostCallHandler = hostCallHandler,
@@ -95,7 +104,18 @@ class PluginRuntime {
   final Map<String, dynamic> Function()? _snapshotProvider;
   final Future<bool> Function(String op, Map<String, dynamic> args)? _intentApplier;
   final Future<String> Function(String asset)? _assetLoader;
+
+  /// Test-only escape hatch. A non-null factory pins the sandbox to an
+  /// [InProcessPluginEngine] on the calling isolate, because the point of
+  /// injecting a runtime is to inspect that very object from this isolate;
+  /// production passes nothing and gets one isolate per plugin.
   final JavascriptRuntime Function()? _runtimeFactory;
+
+  /// Test-only seam: hands the runtime a prepared engine for [pluginId], so a
+  /// test can drive the death-and-rebuild bookkeeping of a killed isolate
+  /// without a native QuickJS library, or run the real one on a short budget.
+  /// Production passes nothing.
+  final PluginEngine Function(String pluginId)? _engineFactory;
   final Future<HttpFetchResult> Function(Map<String, dynamic> spec)? _fetcher;
   final Stream<String> Function(Map<String, dynamic> spec)? _streamer;
   final Future<Map<String, dynamic>> Function(
@@ -108,12 +128,19 @@ class PluginRuntime {
   Future<String> _loadAsset(String path) =>
       _assetLoader?.call(path) ?? rootBundle.loadString(path);
 
-  JavascriptRuntime _newRuntime() =>
-      _runtimeFactory?.call() ?? getJavascriptRuntime(xhr: false);
+  /// Builds the engine backing one plugin sandbox.
+  PluginEngine _newEngine(String pluginId) {
+    final injected = _engineFactory?.call(pluginId);
+    if (injected != null) return injected;
+    final factory = _runtimeFactory;
+    if (factory != null) return InProcessPluginEngine(factory());
+    return IsolatePluginEngine();
+  }
 
   /// One QuickJS context per plugin id, ordered least-recently-used first: an
   /// access removes and re-inserts the entry, so the front of the map is always
-  /// the coldest sandbox. Bounded because every context owns a native heap.
+  /// the coldest sandbox. Bounded because every context owns a native heap *and*
+  /// a host isolate.
   final Map<String, _PluginSandbox> _sandboxes = <String, _PluginSandbox>{};
 
   /// Maximum number of live QuickJS heaps. A plugin whose context was evicted
@@ -121,16 +148,25 @@ class PluginRuntime {
   /// a run, so eviction is invisible to plugins.
   static const int kMaxLiveSandboxes = 8;
 
-  /// Returns [pluginId]'s sandbox, creating its context on first use.
+  /// Returns [pluginId]'s sandbox, creating its engine on first use.
+  ///
+  /// A sandbox whose engine was killed for burning CPU is never handed out
+  /// again: the plugin gets a brand-new isolate, i.e. a clean JS heap, so one
+  /// runaway handler cannot poison the runs that follow it.
   _PluginSandbox _sandboxFor(String pluginId) {
-    final reused = _sandboxes.remove(pluginId);
-    final sandbox = reused ?? _PluginSandbox(_newRuntime());
-    _sandboxes[pluginId] = sandbox;
-    if (reused == null) _evictIdleSandboxes();
-    return sandbox;
+    var sandbox = _sandboxes.remove(pluginId);
+    if (sandbox != null && sandbox.dead) {
+      sandbox.dispose();
+      sandbox = null;
+    }
+    final created = sandbox == null;
+    final entry = sandbox ?? _PluginSandbox(_newEngine(pluginId));
+    _sandboxes[pluginId] = entry;
+    if (created) _evictIdleSandboxes();
+    return entry;
   }
 
-  /// Frees the coldest idle contexts until the live count fits
+  /// Frees the coldest idle engines until the live count fits
   /// [kMaxLiveSandboxes]. A sandbox whose handler is still running is never
   /// touched, and the one just returned is at the most-recently-used end.
   void _evictIdleSandboxes() {
@@ -145,7 +181,7 @@ class PluginRuntime {
   /// Drops a plugin's context, e.g. after it is uninstalled or disabled.
   ///
   /// A run that is still in flight keeps its context until it finishes — freeing
-  /// a runtime the driver is evaluating into is undefined behaviour — and the
+  /// an engine the driver is evaluating into is undefined behaviour — and the
   /// run itself frees it on the way out.
   void forget(String pluginId) {
     final sandbox = _sandboxes.remove(pluginId);
@@ -191,8 +227,11 @@ class PluginRuntime {
         .then((_) => _invoke(sandbox, record, handler, payload))
         .whenComplete(() {
       sandbox.pending -= 1;
-      // forget() may have raced this run; it asked to be cleaned up at the end.
-      if (sandbox.retiring && sandbox.pending == 0) {
+      // A killed engine is never reusable, so it goes even though the plugin is
+      // still installed; forget() may also have raced this run and asked to be
+      // cleaned up at the end.
+      final dead = sandbox.dead;
+      if (dead || (sandbox.retiring && sandbox.pending == 0)) {
         // Only untrack our own entry — a reinstall may already have installed a
         // fresh sandbox under the same id.
         if (identical(_sandboxes[record.manifest.id], sandbox)) {
@@ -335,7 +374,7 @@ $source
 var __todoPayload = JSON.parse($payloadLiteral);
 __todoRunHandler('$handler', __todoPayload);
 ''';
-      sandbox.runtime.evaluate(code);
+      await sandbox.evaluate(code);
 
       // Drive async work: pump microtasks, dispatch netFetch intents through
       // the host's single gateway, settle the JS Promises, repeat until the
@@ -345,17 +384,16 @@ __todoRunHandler('$handler', __todoPayload);
         error = await _driveAsync(sandbox, pluginId);
       } finally {
         // The run owns its stream subscriptions and wake waiters; nothing may
-        // outlive it, even when the driver throws.
+        // outlive it, even when the driver throws. Pending injections are
+        // flushed first so the final state read sees the rejection the driver
+        // just asked for.
+        await sandbox.flushInjections();
         sandbox.endRun();
       }
 
       // Collect the final handler state and all intents produced.
-      final stateRaw =
-          sandbox.runtime.evaluate('JSON.stringify(__TODO_ASYNC_STATE__)').stringResult;
-      final state = jsonDecode(stateRaw) as Map<String, dynamic>;
-      final intentsRaw =
-          sandbox.runtime.evaluate('JSON.stringify(__TODO_INTENTS__)').stringResult;
-      final rawIntents = jsonDecode(intentsRaw);
+      final state = await sandbox.readState();
+      final rawIntents = await sandbox.readAllIntents();
 
       final outcomes = <bool>[];
       if (rawIntents is List && _intentApplier != null) {
@@ -404,6 +442,12 @@ __todoRunHandler('$handler', __todoPayload);
         results: outcomes,
         error: handlerError,
       );
+    } on PluginEngineDeadException catch (e) {
+      // The handler was stopped from outside, not by a bug in its own code: say
+      // so, because a silently empty result would look like a plugin that
+      // returned nothing. invoke() drops this sandbox so the next run of the
+      // plugin gets a fresh isolate.
+      return PluginInvokeResult(error: e.message);
     } catch (_) {
       return const PluginInvokeResult();
     }
@@ -419,12 +463,9 @@ __todoRunHandler('$handler', __todoPayload);
     final generation = sandbox.generation;
 
     while (true) {
-      sandbox.runtime.executePendingJob();
+      await sandbox.pump();
 
-      final stateRaw = sandbox.runtime
-          .evaluate('JSON.stringify(__TODO_ASYNC_STATE__)')
-          .stringResult;
-      final state = jsonDecode(stateRaw) as Map<String, dynamic>;
+      final state = await sandbox.readState();
       if (state['done'] == true) return null;
 
       // Network module off => abort everything, sandbox goes fully local.
@@ -444,7 +485,7 @@ __todoRunHandler('$handler', __todoPayload);
       // Dispatch new network calls and host RPCs. These are consumed here; none
       // is applied by AppState.
       final wakes = sandbox.wakeCount;
-      for (final item in sandbox.readIntentTail()) {
+      for (final item in await sandbox.readIntentTail()) {
         if (item is! Map) continue;
         final op = item['op'];
         if (op != 'netFetch' && op != 'netStream' && op != 'hostCall') continue;
@@ -584,10 +625,14 @@ __todoRunHandler('$handler', __todoPayload);
 /// That made every plugin wait behind every other one, so a handler that never
 /// settled stalled the whole app. Each sandbox now owns its own copy, which is
 /// what lets two plugins wait for their network results independently.
+///
+/// The context itself is reached only through [PluginEngine], so every JS step is
+/// a future: in production that future is answered by this plugin's own host
+/// isolate and can be preempted when a handler will not return.
 class _PluginSandbox {
-  _PluginSandbox(this.runtime);
+  _PluginSandbox(this.engine);
 
-  final JavascriptRuntime runtime;
+  final PluginEngine engine;
 
   /// Handler runs of THIS plugin, one at a time. Two runs of one plugin share a
   /// context, so the globals `__TODO_SNAPSHOT__`, `__TODO_INTENTS__` and
@@ -606,15 +651,27 @@ class _PluginSandbox {
   /// True once the native runtime has been freed. Blocks every later injection.
   bool disposed = false;
 
+  /// True once the engine reported it is gone — killed for overrunning its CPU
+  /// budget, or stopped. The owning [PluginRuntime] must not hand this sandbox
+  /// to another run.
+  bool dead = false;
+
   /// Index of the first intent the driver has not read yet. `__TODO_INTENTS__`
   /// only ever grows, so the driver reads a tail slice instead of re-serializing
   /// every intent (bodies included) on every tick.
   int intentCursor = 0;
 
+  /// Injections queued behind one another, in the order the host produced them.
+  /// The engine answers one step at a time, but several host results can be
+  /// in flight at once (two responses landing together, a chunk stream plus a
+  /// host call); chaining them here keeps `__todoSettle` before `__todoSettleAll`
+  /// instead of letting an isolate round-trip reorder the story the shim reads.
+  Future<void> _injections = Future<void>.value();
+
   /// Incremented whenever the host injects a result into this context. The
-  /// driver waits on it instead of polling on a fixed timer: `evaluate` is a
-  /// synchronous FFI call, so a fast poll would keep the UI isolate busy and
-  /// starve the very request completions the handler is waiting for.
+  /// driver waits on it instead of polling on a fixed timer: each tick costs a
+  /// round-trip to the plugin isolate, so a fast poll would burn host CPU while
+  /// the request completion is already on its way.
   int wakeCount = 0;
   final List<Completer<void>> wakeWaiters = <Completer<void>>[];
 
@@ -670,12 +727,42 @@ class _PluginSandbox {
     return waiter.future.timeout(pumpInterval, onTimeout: () {});
   }
 
+  /// Runs one engine step and records a death report, so the owner drops this
+  /// sandbox instead of handing a dead isolate to the next run.
+  Future<String> _step(Future<String?> Function() request) async {
+    try {
+      return await request() ?? '';
+    } on PluginEngineDeadException {
+      dead = true;
+      rethrow;
+    }
+  }
+
+  /// Evaluates [code] on this plugin's context.
+  Future<String> evaluate(String code) => _step(() => engine.evaluate(code));
+
+  /// Runs the QuickJS microtask queue once.
+  Future<void> pump() async {
+    await _step(() async {
+      await engine.pump();
+      return null;
+    });
+  }
+
+  /// The handler's settled state, exactly as the bridge wrote it.
+  Future<Map<String, dynamic>> readState() async {
+    final decoded = jsonDecode(await evaluate('JSON.stringify(__TODO_ASYNC_STATE__)'));
+    return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+  }
+
+  /// Every intent this run produced, for [PluginRuntime] to apply.
+  Future<dynamic> readAllIntents() async =>
+      jsonDecode(await evaluate('JSON.stringify(__TODO_INTENTS__)'));
+
   /// Reads only the intents produced since the previous tick.
-  List<dynamic> readIntentTail() {
-    final raw = runtime
-        .evaluate('JSON.stringify(__TODO_INTENTS__.slice($intentCursor))')
-        .stringResult;
-    final decoded = jsonDecode(raw);
+  Future<List<dynamic>> readIntentTail() async {
+    final decoded = jsonDecode(
+        await evaluate('JSON.stringify(__TODO_INTENTS__.slice($intentCursor))'));
     if (decoded is! List) return const <dynamic>[];
     intentCursor += decoded.length;
     return decoded;
@@ -686,11 +773,31 @@ class _PluginSandbox {
 
   /// Evaluates [code] and pumps the microtask queue so the handler advances,
   /// then wakes whoever is waiting on this context.
+  ///
+  /// Fire-and-forget by design: host results arrive from gateway callbacks, not
+  /// from the driver loop. They are chained, so they still reach the context in
+  /// the order the host produced them.
   void _inject(String code) {
-    runtime.evaluate(code);
-    runtime.executePendingJob();
-    _signalWake();
+    _injections = _injections
+        .then((_) => _runInjection(code), onError: (Object _) {});
   }
+
+  Future<void> _runInjection(String code) async {
+    try {
+      await evaluate(code);
+      await pump();
+      _signalWake();
+    } catch (_) {
+      // Either the engine is gone — the driver sees that on its next step — or
+      // the injected script failed, which is what the synchronous injection
+      // already ignored.
+    }
+  }
+
+  /// Completes once every queued injection has reached the engine. The driver
+  /// awaits this before reading the final state, so a rejection it just asked
+  /// for is visible to the caller.
+  Future<void> flushInjections() => _injections;
 
   /// Injection contract for host results: the payload is a **single-encoded**
   /// JSON value, so the expression the sandbox evaluates is a plain JS object
@@ -726,19 +833,14 @@ class _PluginSandbox {
     _inject('__todoPushChunk($id, $chunkLit, $done, $errorLit)');
   }
 
-  /// Frees the native runtime. flutter_js' `QuickJsRuntime2.dispose()` releases
-  /// both its `JSContext` and its `JSRuntime`, which the old shared-runtime
-  /// teardown never did.
+  /// Frees the engine. In production that stops the isolate owning this
+  /// QuickJS `JSContext` and `JSRuntime` — the teardown flutter_js' shared
+  /// runtime never did — and drops the plugin's whole host thread.
   void dispose() {
     if (disposed) return;
     disposed = true;
     endRun();
-    try {
-      runtime.dispose();
-    } catch (_) {
-      // Teardown must not break the host: a leaked heap is a memory regression,
-      // never a safety one.
-    }
+    unawaited(engine.dispose().catchError((Object _) {}));
   }
 }
 

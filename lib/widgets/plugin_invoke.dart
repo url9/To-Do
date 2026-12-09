@@ -11,9 +11,9 @@ import 'package:todo/providers/app_state.dart';
 /// in `build()` is a trap for this app: `AppState` notifies on every completed
 /// gateway request, plugin screens watch `AppState`, and so each notification
 /// would queue a *fresh* handler run while the previous one is still pending.
-/// Handler runs are serialized on a single QuickJS runtime, so the queue grows
-/// without bound — every plugin page shows a spinner at once, the UI isolate
-/// starves and no request ever settles.
+/// Handler runs are serialized per plugin on its own QuickJS context and host
+/// isolate, so the queue grows without bound — every plugin page shows a spinner
+/// at once and no request ever settles.
 ///
 /// This widget keeps the run in its state: it invokes once per input change,
 /// never more than one at a time (a refresh requested while running is folded

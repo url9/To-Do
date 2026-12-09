@@ -5,6 +5,58 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0] - 2026-12-09
+
+### Changed (Bridge API 3.7.0, non-breaking)
+
+- **A synchronous infinite loop in a plugin can no longer freeze the app.**
+  Since 0.17.0 the runtime documented its isolation as *cooperative*: plugin
+  JavaScript ran on the UI isolate, so `evaluate` was a synchronous call the host
+  could not interrupt and a handler stuck in `while (true) {}` blocked every
+  sandbox — the whole app — until the 30 s handler timeout abandoned it. Each
+  plugin's QuickJS context now lives on **its own Dart isolate**, so a runaway
+  handler burns a thread of its own while the UI keeps painting, and the run can
+  be stopped from outside instead of waited out.
+- **New `lib/services/plugin_engine.dart` — the execution seam.** `PluginEngine`
+  is the only way the driver reaches JS (`evaluate`, `pump`, `dispose`, all
+  futures). `IsolatePluginEngine` is the production implementation: it spawns one
+  worker isolate per plugin (`xhr: false` is re-asserted inside the worker, so the
+  security boundary did not move), hands it the QuickJS runtime, and supervises
+  every request. `InProcessPluginEngine` keeps the same interface on the calling
+  isolate for tests that inject a fake context.
+- **Preemption is a supervisor CPU budget, not a JS interrupt.** One evaluation or
+  microtask pump may take `kEngineCpuBudget` (10 s) before the supervisor calls
+  `isolate.kill(priority: Isolate.immediate)`; the flutter_js `timeout:` option
+  cannot serve here because its interrupt callback is Dart code and the worker
+  cannot run Dart while it is inside the native call that started the loop. A
+  killed run fails with `handler killed: exceeded 10000ms of JavaScript CPU time`
+  rather than returning an empty result, so a preempted plugin is distinguishable
+  from a plugin that returned nothing.
+- **A killed sandbox is never reused.** `PluginRuntime._sandboxFor` drops a dead
+  engine and builds a fresh isolate, so the next handler of that plugin starts from
+  a clean context; other plugins keep theirs and are unaffected. The LRU bound
+  (`kMaxLiveSandboxes`, 8) now bounds live isolates as well as native heaps.
+- **Injection order is preserved across the round-trip.** Host results (`__todoSettle`,
+  `__todoSettleValue`, `__todoSettleAll`, `__todoPushChunk`) are chained per sandbox,
+  so two responses landing at once still reach the shim in the order the host
+  produced them, and `_invoke` flushes that chain before reading the final
+  `__TODO_ASYNC_STATE__`.
+- **Costs, stated honestly:** one thread per live plugin context, isolate startup
+  on a plugin's first handler call, and an isolate killed while inside a native
+  QuickJS call keeps that thread until the call returns — for a truly endless loop,
+  until the process exits. Nothing about the plugin-facing API changed: no method,
+  option or field was added, and `TodoBridge.version` moves to `3.7.0` to record the
+  new host behavior (`handler killed:` reason, guaranteed-fresh context after it).
+- **Tests.** `test/plugin_engine_test.dart` covers the bookkeeping with a fake
+  engine anywhere (death surfaces as the invoke error, the dead sandbox is dropped
+  and disposed, a fresh engine is built on the next run, another plugin's engine is
+  left alone) and the preemption itself against the real library, gated on
+  `LIBQUICKJSC_TEST_PATH`: `1 + 1` off-isolate, a script that needs seconds killed
+  inside a 200 ms budget, and an end-to-end `PluginRuntime.invoke` of a spinning
+  handler whose host isolate is still ticking. `test/bridge_contract_test.dart` now
+  pins the invariant so a future refactor cannot quietly move plugin JS back onto
+  the calling isolate.
+
 ## [0.19.1] - 2026-12-09
 
 ### Fixed (Bridge API 3.6.1, non-breaking)
