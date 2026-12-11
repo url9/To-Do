@@ -19,35 +19,65 @@ class LocalizedText {
   Map<String, dynamic> toJson() => <String, dynamic>{'en': en, 'zh': zh};
 }
 
+/// Role of a contributed tab. A plugin may contribute at most one primary and
+/// two secondary tabs; the caps live in `AppState` as named host constants.
+enum PluginTabRole {
+  primary('primary'),
+  secondary('secondary');
+
+  const PluginTabRole(this.value);
+  final String value;
+
+  static PluginTabRole? fromValue(String? value) => switch (value) {
+        'primary' => PluginTabRole.primary,
+        'secondary' => PluginTabRole.secondary,
+        _ => null,
+      };
+}
+
 /// A navigation tab contributed by a plugin.
 ///
 /// Plugins may add their own tab to the app shell. The tab renders the goals
 /// contributed by the same plugin; the core app ships no feature tabs of its
 /// own beyond Today / Todos / Plugins / Settings.
+///
+/// [role] and [closable] are declarations only — the host policy layer owns the
+/// decision to cap tab counts or to actually close a tab, so a future change to
+/// either policy needs no manifest schema rewrite. A null [role] means "assign
+/// by position" (first tab primary, the rest secondary), which keeps manifests
+/// written before roles existed working unchanged.
 class PluginTab {
   const PluginTab({
     required this.id,
     required this.title,
     required this.icon,
     required this.pluginId,
+    this.role,
+    this.closable = false,
   });
 
   final String id;
   final LocalizedText title;
   final String icon;
   final String pluginId;
+  final PluginTabRole? role;
+  final bool closable;
 
   factory PluginTab.fromJson(Map<String, dynamic> json, String pluginId) => PluginTab(
         id: json['id'] as String? ?? '',
         title: LocalizedText.fromJson(json['title']),
         icon: json['icon'] as String? ?? 'extension',
         pluginId: pluginId,
+        role: PluginTabRole.fromValue(json['role'] as String?),
+        closable: json['closable'] as bool? ?? false,
       );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'id': id,
         'title': title.toJson(),
         'icon': icon,
+        if (role != null) 'role': role!.value,
+        if (closable) 'closable': true,
       };
 }
 
@@ -118,6 +148,41 @@ class PluginHomeCard {
         'subtitle': subtitle.toJson(),
         'handler': handler,
         'icon': icon,
+      };
+}
+
+/// A generic card contributed by a plugin. The host renders only the shell;
+/// the card body comes from [handler]'s return value (see `PluginCardPayload`).
+/// No business meaning is attached to the card — the plugin owns its content.
+class PluginCard {
+  const PluginCard({
+    required this.id,
+    required this.title,
+    this.subtitle = const LocalizedText(en: '', zh: ''),
+    this.icon = 'auto_graph',
+    this.handler = 'render',
+  });
+
+  final String id;
+  final LocalizedText title;
+  final LocalizedText subtitle;
+  final String icon;
+  final String handler;
+
+  factory PluginCard.fromJson(Map<String, dynamic> json) => PluginCard(
+        id: json['id'] as String? ?? '',
+        title: LocalizedText.fromJson(json['title']),
+        subtitle: LocalizedText.fromJson(json['subtitle'] ?? ''),
+        icon: json['icon'] as String? ?? 'auto_graph',
+        handler: json['handler'] as String? ?? 'render',
+      );
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'title': title.toJson(),
+        'subtitle': subtitle.toJson(),
+        'icon': icon,
+        'handler': handler,
       };
 }
 
@@ -280,6 +345,7 @@ class PluginManifest {
     this.tabs = const <PluginTab>[],
     this.tabHandler,
     this.homeCards = const <PluginHomeCard>[],
+    this.cards = const <PluginCard>[],
     this.settingsEntries = const <PluginSettingsEntry>[],
     this.remotes = const <PluginRemote>[],
     this.defaultEnabled = false,
@@ -300,6 +366,7 @@ class PluginManifest {
   /// board). When null the tab falls back to rendering manifest goals only.
   final String? tabHandler;
   final List<PluginHomeCard> homeCards;
+  final List<PluginCard> cards;
   final List<PluginSettingsEntry> settingsEntries;
 
   /// Declared remote endpoints (API 3.4). Only these origins may receive the
@@ -341,6 +408,10 @@ class PluginManifest {
           .whereType<Map>()
           .map((e) => PluginHomeCard.fromJson(Map<String, dynamic>.from(e)))
           .toList(),
+      cards: (contributions['cards'] as List? ?? const <dynamic>[])
+          .whereType<Map>()
+          .map((e) => PluginCard.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
       settingsEntries: (contributions['settingsEntries'] as List? ?? const <dynamic>[])
           .whereType<Map>()
           .map((e) => PluginSettingsEntry.fromJson(Map<String, dynamic>.from(e)))
@@ -373,6 +444,7 @@ class PluginManifest {
             if (tabHandler != null)
               'tab': <String, dynamic>{'handler': tabHandler},
             'homeCards': homeCards.map((c) => c.toJson()).toList(),
+            'cards': cards.map((c) => c.toJson()).toList(),
             'settingsEntries': settingsEntries.map((s) => s.toJson()).toList(),
           },
         },

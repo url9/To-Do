@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:todo/l10n/app_localizations.dart';
 import 'package:todo/models/plugin.dart';
+import 'package:todo/models/plugin_card.dart';
 import 'package:todo/models/todo.dart';
 import 'package:todo/providers/app_state.dart';
+import 'package:todo/widgets/plugin_card_body.dart';
 import 'package:todo/widgets/plugin_invoke.dart';
 import 'package:todo/widgets/progress_ring.dart';
 import 'package:todo/widgets/pull_down_tray.dart';
@@ -101,6 +103,8 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             for (final entry in state.enabledHomeCards)
               _PluginHomeCard(record: entry.$1, card: entry.$2, dateLabel: dateLabel),
+            for (final entry in state.enabledCards)
+              _PluginGenericCard(record: entry.$1, card: entry.$2),
             SectionHeader(title: l10n.smartLists),
             for (final smart in SmartList.values)
               _navRow(
@@ -337,6 +341,60 @@ class _UpwardFabMenuState extends State<_UpwardFabMenu> {
   }
 }
 
+/// Renders one plugin-contributed generic card. The shell (title/subtitle and
+/// border) is host-owned; the body is entirely plugin-defined generic content.
+/// No business meaning is attached to any of it.
+class _PluginGenericCard extends StatelessWidget {
+  const _PluginGenericCard({required this.record, required this.card});
+
+  final PluginRecord record;
+  final PluginCard card;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final locale = l10n.localeName;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(card.title.get(locale),
+              style: const TextStyle(
+                  fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -0.6)),
+          if (card.subtitle.get(locale).isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(card.subtitle.get(locale),
+                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13)),
+          ],
+          const SizedBox(height: 18),
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              border: Border.all(color: scheme.outline),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: PluginInvokeBuilder(
+              pluginId: record.manifest.id,
+              handler: card.handler,
+              loading: const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+              ),
+              builder: (context, data) {
+                final payload = PluginCardPayload.fromJson(data);
+                if (payload.isEmpty) return const SizedBox.shrink();
+                return PluginCardBody(pluginId: record.manifest.id, payload: payload);
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Renders one plugin-contributed home card. All numbers come from the plugin
 /// handler through the public bridge, so a third-party plugin could contribute
 /// an equivalent card using the same API.
@@ -367,11 +425,40 @@ class _PluginHomeCard extends StatelessWidget {
       // invoke per notification and starved the serialized runtime.
       token: '$dateLabel:${tally.$1}:${tally.$2}',
       builder: (context, data) {
+        final payload = PluginCardPayload.fromJson(data);
+        final title = card.title.get(locale).replaceAll('{date}', dateLabel);
+        if (payload.hasGenericContent) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title,
+                    style: const TextStyle(
+                        fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -0.6)),
+                const SizedBox(height: 4),
+                Text(card.subtitle.get(locale),
+                    style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13)),
+                const SizedBox(height: 18),
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: scheme.outline),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: PluginCardBody(
+                    pluginId: record.manifest.id,
+                    payload: payload,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
         final done = (data['done'] as num?)?.toInt() ?? 0;
         final total = (data['total'] as num?)?.toInt() ?? 0;
         final streak = (data['streakDays'] as num?)?.toInt() ?? 0;
         final progress = total == 0 ? 0.0 : done / total;
-        final title = card.title.get(locale).replaceAll('{date}', dateLabel);
 
         return Padding(
           padding: const EdgeInsets.only(bottom: 18),

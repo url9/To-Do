@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:todo/l10n/app_localizations.dart';
 import 'package:todo/models/plugin.dart';
+import 'package:todo/models/plugin_card.dart';
 import 'package:todo/models/todo.dart';
 import 'package:todo/providers/app_state.dart';
+import 'package:todo/widgets/plugin_card_body.dart';
+import 'package:todo/widgets/plugin_form_launcher.dart';
 import 'package:todo/widgets/plugin_form_sheet.dart';
 import 'package:todo/widgets/plugin_icons.dart';
 import 'package:todo/widgets/plugin_invoke.dart';
@@ -119,28 +122,18 @@ class _TabContentState extends State<_TabContent> {
     required String? saveHandler,
     required Map<String, dynamic> basePayload,
   }) async {
-    if (getHandler == null || saveHandler == null) return;
-    final state = context.read<AppState>();
-    final defResult = await state.invokePlugin(
-      widget.record.manifest.id, getHandler, basePayload);
-    final definition = defResult.data;
-    if (definition == null || !context.mounted) return;
-    final values = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => PluginFormSheet(
-        definition: definition,
-        pluginId: widget.record.manifest.id,
-      ),
+    final spec = PluginOpenForm.fromJson(<String, dynamic>{
+      'getHandler': getHandler,
+      'saveHandler': saveHandler,
+      'basePayload': basePayload,
+    });
+    if (spec == null) return;
+    await openPluginForm(
+      context,
+      pluginId: widget.record.manifest.id,
+      spec: spec,
+      onSubmitted: _bump,
     );
-    if (values == null) return;
-    await state.invokePlugin(
-      widget.record.manifest.id,
-      saveHandler,
-      <String, dynamic>{...basePayload, 'values': values},
-    );
-    _bump();
   }
 
   PluginGoal _goalFor(Map<String, dynamic> row, AppLocalizations l10n) {
@@ -208,6 +201,11 @@ class _TabContentState extends State<_TabContent> {
         final goalsEditor = data['goalsEditor'] is Map
             ? Map<String, dynamic>.from(data['goalsEditor'] as Map)
             : null;
+        final cards = (data['cards'] as List? ?? const <dynamic>[])
+            .whereType<Map>()
+            .map((e) => PluginCardPayload.fromJson(Map<String, dynamic>.from(e)))
+            .where((p) => p.hasGenericContent)
+            .toList();
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -314,6 +312,28 @@ class _TabContentState extends State<_TabContent> {
                   getHandler: schedule['addHandler'] as String?,
                   saveHandler: schedule['saveHandler'] as String?,
                   basePayload: payload,
+                ),
+              ),
+            ],
+            for (final card in cards) ...[
+              const SizedBox(height: 18),
+              if (card.title != null && card.title!.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Text(card.title!,
+                      style: const TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.w800)),
+                ),
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  border: Border.all(color: Theme.of(context).colorScheme.outline),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: PluginCardBody(
+                  pluginId: widget.record.manifest.id,
+                  payload: card,
+                  onChanged: _bump,
                 ),
               ),
             ],

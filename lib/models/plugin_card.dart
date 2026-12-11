@@ -1,0 +1,323 @@
+// Generic, domain-free card content contributed by a plugin.
+//
+// The host renders only the generic shell (title, metrics, a progress ring,
+// a trend line, a heat calendar and action buttons). Every label and value
+// comes from the plugin handler, so the host never knows a business term:
+// vocabulary, trends or habits are all expressed with the same building
+// blocks. This file contains only parsing; rendering lives in
+// widgets/plugin_card_body.dart.
+
+/// Default thresholds for the four-level heat calendar. A plugin may override
+/// them per card with `calendar.heatLevels`; absent values fall back to this
+/// host constant instead of business-specific hardcoded numbers.
+const List<num> kDefaultHeatLevels = <num>[30, 60, 120];
+
+/// One labelled value in a card, e.g. `{ label: 'Due today', value: 12 }`.
+class PluginCardMetric {
+  const PluginCardMetric({
+    required this.label,
+    required this.value,
+    this.icon = '',
+  });
+
+  final String label;
+  final String value;
+  final String icon;
+
+  static PluginCardMetric? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final map = Map<String, dynamic>.from(raw);
+    final label = map['label'] as String?;
+    if (label == null || label.isEmpty) return null;
+    final value = map['value'];
+    return PluginCardMetric(
+      label: label,
+      value: value == null ? '' : '$value',
+      icon: map['icon'] as String? ?? '',
+    );
+  }
+}
+
+/// A generic progress ring. `value`/`total` come straight from the plugin.
+class PluginCardProgress {
+  const PluginCardProgress({
+    required this.value,
+    required this.total,
+    this.label = '',
+  });
+
+  final num value;
+  final num total;
+  final String label;
+
+  static PluginCardProgress? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final map = Map<String, dynamic>.from(raw);
+    final value = map['value'];
+    final total = map['total'];
+    if (value is! num || total is! num) return null;
+    return PluginCardProgress(
+      value: value,
+      total: total,
+      label: map['label'] as String? ?? '',
+    );
+  }
+}
+
+/// A minimal trend line. Points are unitless numbers; the host draws a
+/// single-colour polyline and never attaches meaning to the series.
+class PluginCardChart {
+  const PluginCardChart({
+    required this.points,
+    this.labels = const <String>[],
+    this.label = '',
+  });
+
+  final List<num> points;
+  final List<String> labels;
+  final String label;
+
+  static PluginCardChart? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final map = Map<String, dynamic>.from(raw);
+    final points = (map['points'] as List? ?? const <dynamic>[])
+        .whereType<num>()
+        .toList();
+    if (points.isEmpty) return null;
+    final labels = (map['labels'] as List? ?? const <dynamic>[])
+        .map((e) => e == null ? '' : '$e')
+        .toList();
+    return PluginCardChart(
+      points: points,
+      labels: labels,
+      label: map['label'] as String? ?? '',
+    );
+  }
+}
+
+/// One day cell of a generic heat calendar.
+class PluginCardCalendarDay {
+  const PluginCardCalendarDay({
+    required this.date,
+    required this.value,
+    this.today = false,
+    this.future = false,
+  });
+
+  final String date;
+  final num value;
+  final bool today;
+  final bool future;
+
+  static PluginCardCalendarDay? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final map = Map<String, dynamic>.from(raw);
+    final date = map['date'] as String?;
+    if (date == null || date.isEmpty) return null;
+    return PluginCardCalendarDay(
+      date: date,
+      value: map['value'] is num ? map['value'] as num : 0,
+      today: map['today'] as bool? ?? false,
+      future: map['future'] as bool? ?? false,
+    );
+  }
+}
+
+/// A generic heat calendar. Heat levels are configurable per card and fall
+/// back to [kDefaultHeatLevels] when absent.
+class PluginCardCalendar {
+  const PluginCardCalendar({
+    required this.days,
+    this.heatLevels = kDefaultHeatLevels,
+    this.month = '',
+    this.achieved,
+    this.tracked,
+  });
+
+  final List<PluginCardCalendarDay> days;
+  final List<num> heatLevels;
+  final String month;
+  final int? achieved;
+  final int? tracked;
+
+  /// Maps a day value onto one of four levels (0 = empty, 3 = hottest).
+  int levelOf(num value) {
+    if (value <= 0) return 0;
+    final levels = heatLevels.isEmpty ? kDefaultHeatLevels : heatLevels;
+    var level = 1;
+    for (final threshold in levels) {
+      if (value >= threshold) level++;
+    }
+    return level > 3 ? 3 : level;
+  }
+
+  static PluginCardCalendar? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final map = Map<String, dynamic>.from(raw);
+    final days = (map['days'] as List? ?? const <dynamic>[])
+        .map(PluginCardCalendarDay.fromJson)
+        .whereType<PluginCardCalendarDay>()
+        .toList();
+    if (days.isEmpty) return null;
+    final rawLevels = (map['heatLevels'] as List? ?? const <dynamic>[])
+        .whereType<num>()
+        .toList();
+    return PluginCardCalendar(
+      days: days,
+      heatLevels: rawLevels.isEmpty ? kDefaultHeatLevels : rawLevels,
+      month: map['month'] as String? ?? '',
+      achieved: (map['achieved'] as num?)?.toInt(),
+      tracked: (map['tracked'] as num?)?.toInt(),
+    );
+  }
+}
+
+/// A declarative form request. The host invokes [getHandler] to obtain the
+/// form definition, shows the generic form sheet, then invokes [saveHandler]
+/// with the collected values. The host never interprets the field semantics.
+class PluginOpenForm {
+  const PluginOpenForm({
+    required this.getHandler,
+    required this.saveHandler,
+    this.basePayload = const <String, dynamic>{},
+  });
+
+  final String getHandler;
+  final String saveHandler;
+  final Map<String, dynamic> basePayload;
+
+  /// Parses an `openForm` block. Returns null unless both handlers are present,
+  /// so an empty/partial block never pops a form.
+  static PluginOpenForm? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final map = Map<String, dynamic>.from(raw);
+    final getHandler = map['getHandler'] as String?;
+    final saveHandler = map['saveHandler'] as String?;
+    if (getHandler == null ||
+        getHandler.isEmpty ||
+        saveHandler == null ||
+        saveHandler.isEmpty) {
+      return null;
+    }
+    return PluginOpenForm(
+      getHandler: getHandler,
+      saveHandler: saveHandler,
+      basePayload: map['basePayload'] is Map
+          ? Map<String, dynamic>.from(map['basePayload'] as Map)
+          : <String, dynamic>{},
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'getHandler': getHandler,
+        'saveHandler': saveHandler,
+        'basePayload': basePayload,
+      };
+}
+
+/// A generic action button. It either declares an [openForm] inline or names a
+/// [handler] whose result may itself contain an `openForm` block. Both paths
+/// are host-generic and never carry a fixed business meaning.
+class PluginCardAction {
+  const PluginCardAction({
+    required this.id,
+    required this.label,
+    this.icon = 'bolt',
+    this.handler = '',
+    this.payload = const <String, dynamic>{},
+    this.openForm,
+  });
+
+  final String id;
+  final String label;
+  final String icon;
+  final String handler;
+  final Map<String, dynamic> payload;
+  final PluginOpenForm? openForm;
+
+  static PluginCardAction? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final map = Map<String, dynamic>.from(raw);
+    final label = map['label'] as String?;
+    if (label == null || label.isEmpty) return null;
+    return PluginCardAction(
+      id: map['id'] as String? ?? '',
+      label: label,
+      icon: map['icon'] as String? ?? 'bolt',
+      handler: map['handler'] as String? ?? '',
+      payload: map['payload'] is Map
+          ? Map<String, dynamic>.from(map['payload'] as Map)
+          : <String, dynamic>{},
+      openForm: PluginOpenForm.fromJson(map['openForm']),
+    );
+  }
+}
+
+/// The full generic card payload returned by a plugin handler.
+///
+/// Text fields are supplied by the plugin (already localized by the plugin's
+/// own logic, like timeline categories), so the host never hard-codes a
+/// user-facing label. Legacy `{ done, total, streakDays }` cards are rendered
+/// by the home screen with `AppLocalizations` and do not use this parser.
+class PluginCardPayload {
+  const PluginCardPayload({
+    this.title,
+    this.subtitle,
+    this.metrics = const <PluginCardMetric>[],
+    this.progress,
+    this.chart,
+    this.calendar,
+    this.actions = const <PluginCardAction>[],
+    this.openForm,
+  });
+
+  final String? title;
+  final String? subtitle;
+  final List<PluginCardMetric> metrics;
+  final PluginCardProgress? progress;
+  final PluginCardChart? chart;
+  final PluginCardCalendar? calendar;
+  final List<PluginCardAction> actions;
+  final PluginOpenForm? openForm;
+
+  bool get isEmpty =>
+      title == null &&
+      subtitle == null &&
+      metrics.isEmpty &&
+      progress == null &&
+      chart == null &&
+      calendar == null &&
+      actions.isEmpty &&
+      openForm == null;
+
+  factory PluginCardPayload.fromJson(Map<String, dynamic> json) {
+    final metrics = (json['metrics'] as List? ?? const <dynamic>[])
+        .map(PluginCardMetric.fromJson)
+        .whereType<PluginCardMetric>()
+        .toList();
+    final actions = (json['actions'] as List? ?? const <dynamic>[])
+        .map(PluginCardAction.fromJson)
+        .whereType<PluginCardAction>()
+        .toList();
+    return PluginCardPayload(
+      title: json['title'] as String?,
+      subtitle: json['subtitle'] as String?,
+      metrics: metrics,
+      progress: PluginCardProgress.fromJson(json['progress']),
+      chart: PluginCardChart.fromJson(json['chart']),
+      calendar: PluginCardCalendar.fromJson(json['calendar']),
+      actions: actions,
+      openForm: PluginOpenForm.fromJson(json['openForm']),
+    );
+  }
+
+  /// True when the handler returned at least one generic section. Host callers
+  /// use this to choose the generic renderer over a legacy, l10n-backed card.
+  bool get hasGenericContent =>
+      progress != null ||
+      chart != null ||
+      calendar != null ||
+      metrics.isNotEmpty ||
+      actions.isNotEmpty ||
+      openForm != null;
+}

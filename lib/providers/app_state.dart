@@ -622,6 +622,14 @@ class AppState extends ChangeNotifier {
         : record.manifest.homeCards;
   }
 
+  /// Generic cards from a plugin, honouring a runtime contribution override.
+  List<PluginCard> cardsFor(PluginRecord record) {
+    final override = _contributionOverride(record.manifest.id, 'cards');
+    return override != null
+        ? override.map(PluginCard.fromJson).toList()
+        : record.manifest.cards;
+  }
+
   List<PluginAction> quickActionsFor(PluginRecord record) {
     final override = _contributionOverride(record.manifest.id, 'quickActions');
     return override != null
@@ -636,11 +644,43 @@ class AppState extends ChangeNotifier {
         : record.manifest.goals;
   }
 
+  /// Host policy caps. A plugin contributes at most one primary tab and two
+  /// secondary tabs. These are named host constants, not plugin-controlled
+  /// values, so the policy can change without touching the manifest schema.
+  static const int maxPrimaryTabsPerPlugin = 1;
+  static const int maxSecondaryTabsPerPlugin = 2;
+
+  /// Resolves the effective role of each tab. Old manifests have no `role`:
+  /// the first tab is treated as primary, the rest as secondary, which
+  /// preserves their meaning while enforcing the caps uniformly.
+  PluginTabRole _effectiveRole(PluginTab tab, int index) =>
+      tab.role ?? (index == 0 ? PluginTabRole.primary : PluginTabRole.secondary);
+
+  /// Applies the per-plugin tab caps while preserving declaration order.
+  List<PluginTab> _enforceTabPolicy(List<PluginTab> tabs) {
+    var primaryLeft = maxPrimaryTabsPerPlugin;
+    var secondaryLeft = maxSecondaryTabsPerPlugin;
+    final kept = <PluginTab>[];
+    for (var i = 0; i < tabs.length; i++) {
+      final tab = tabs[i];
+      final role = _effectiveRole(tab, i);
+      if (role == PluginTabRole.primary && primaryLeft > 0) {
+        kept.add(tab);
+        primaryLeft--;
+      } else if (role == PluginTabRole.secondary && secondaryLeft > 0) {
+        kept.add(tab);
+        secondaryLeft--;
+      }
+    }
+    return kept;
+  }
+
   List<PluginTab> tabsFor(PluginRecord record) {
     final override = _contributionOverride(record.manifest.id, 'tabs');
-    return override != null
+    final tabs = override != null
         ? override.map((e) => PluginTab.fromJson(e, record.manifest.id)).toList()
         : record.manifest.tabs;
+    return _enforceTabPolicy(tabs);
   }
 
   List<PluginSettingsEntry> settingsEntriesFor(PluginRecord record) {
@@ -671,6 +711,12 @@ class AppState extends ChangeNotifier {
   List<(PluginRecord, PluginHomeCard)> get enabledHomeCards => <(PluginRecord, PluginHomeCard)>[
         for (final record in enabledPlugins)
           for (final card in homeCardsFor(record)) (record, card),
+      ];
+
+  /// All generic cards contributed by enabled plugins, paired with their owner.
+  List<(PluginRecord, PluginCard)> get enabledCards => <(PluginRecord, PluginCard)>[
+        for (final record in enabledPlugins)
+          for (final card in cardsFor(record)) (record, card),
       ];
 
   /// All quick actions contributed by enabled plugins, paired with their owner.
@@ -2056,7 +2102,7 @@ class AppState extends ChangeNotifier {
   /// type. The partial map is stored as-is and persisted, so overrides survive
   /// reloads; the host keeps them across uninstall for reinstall symmetry.
   static const List<String> _contributionKeys = <String>[
-    'quickActions', 'homeCards', 'goals', 'tabs', 'settingsEntries',
+    'quickActions', 'homeCards', 'cards', 'goals', 'tabs', 'settingsEntries',
   ];
   static const int _contributionsLimit = 64 * 1024;
 

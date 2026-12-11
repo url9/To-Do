@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:todo/l10n/app_localizations.dart';
 import 'package:todo/models/plugin.dart';
 import 'package:todo/providers/app_state.dart';
+import 'package:todo/widgets/plugin_form_launcher.dart';
 import 'package:todo/widgets/plugin_icons.dart';
 
 /// The panel revealed by the home pull-down. It renders every quick action
@@ -24,7 +25,17 @@ class QuickActionTray extends StatelessWidget {
     PluginAction action,
   ) async {
     if (action.isHandler) {
-      await state.invokePlugin(record.manifest.id, action.handler, action.args);
+      final result = await state.invokePlugin(
+        record.manifest.id, action.handler, action.args);
+      // A handler may be a pure form entry point: `{ openForm: {...} }`.
+      if (context.mounted) {
+        final opened = await maybeOpenFormFromResult(
+          context,
+          pluginId: record.manifest.id,
+          result: result,
+        );
+        if (opened) return; // keep the tray open behind the form sheet
+      }
     } else {
       // Legacy declarative form: create a task through a public intent.
       await state.applyIntent('addTodo', <String, dynamic>{
