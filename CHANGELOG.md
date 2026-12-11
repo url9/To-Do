@@ -5,6 +5,33 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.0] - 2026-12-11
+
+### Added (non-breaking)
+
+- **Generic, domain-free cards.** Plugins can contribute `contributes.cards`,
+  each backed by a handler whose result supplies the content. The host renders
+  only generic sections — `metrics`, `progress`, `chart`, `calendar`, `actions`
+  — so no business vocabulary (vocab, trends, habits, ...) lives in the host;
+  plugins express their own domain with these primitives. A card handler may
+  also return an `openForm` descriptor.
+- **Generic `openForm`.** Any quick-action or card-action handler can return
+  `data.openForm` (`getHandler` / `saveHandler` / `basePayload`) to open the
+  shared two-phase form, so every shortcut can be a form entry point.
+- **Configurable heat levels.** A `calendar` section may declare `heatLevels`;
+  the host defaults to `[30, 60, 120]`. A trend section is enabled simply by the
+  plugin supplying it — there is no dedicated toggle.
+- **Tab roles.** A contributed tab may declare `role: primary | secondary` and
+  a `closable` hint. The host caps each plugin at one primary and two secondary
+  tabs via named constants and never lets a plugin close its own tab. Tabs with
+  no `role` keep positional behaviour.
+- **`cards` contribution** added to the `setContributions` allowlist with
+  host-stamped caller identity. Built-in plugins and existing
+  `{done,total,streakDays}` home cards are unchanged.
+
+No `require('todo')` method, option or field changed, so the Bridge API stays
+at 3.7.0.
+
 ## [0.20.0] - 2026-12-09
 
 ### Changed (Bridge API 3.7.0, non-breaking)
