@@ -29,15 +29,34 @@ the root instruction loaded into every session. Scoped rules live in
    Do not run `npm publish`.
 10. **Semantic versioning.** Tags are `vX.Y.Z`, release titles equal the tag,
     and the APK attachment is named `To-Do-vX.Y.Z.apk`.
-11. **Commit version suffix.** Versioned commits end their subject with
-    `(API X.Y, vA.B.C)` when the Bridge API changed, otherwise `(vA.B.C)`.
-    The API number is major.minor with no `v`; the app version is three-part
-    with `v`. Standardized from `v0.9.0` (API 2.3) — do not rewrite earlier
+11. **Commit version suffix — bump commit only.** Only the dedicated *bump*
+    commit carries a version suffix: `(API X.Y, vA.B.C)` when the Bridge API
+    changed, otherwise `(vA.B.C)`. Feature, fix, refactor, test and docs
+    commits carry **no** suffix, even when shipping in the same release. The
+    API number is major.minor with no `v`; the app version is three-part with
+    `v`. Standardized from `v0.9.0` (API 2.3) — do not rewrite earlier
     commits. See `rules/release-and-ci.md`.
 12. **Breaking-change marker.** A commit that breaks the public Bridge API
     (major API bump) uses `<type>!:` (e.g. `feat!:`), in addition to the version
     suffix. Applies from Bridge API 3.0.0 (`v0.12.0`) onward; do not rewrite
     earlier commits to add `!`. See `rules/release-and-ci.md`.
+13. **Host is generic, plugins own the domain.** Never add business-specific
+    cards or sections (vocab, trend, habits, ...) to the host. Add/extend a
+    generic capability and let plugins express their domain with it. See
+    `rules/generality-and-permissions.md`.
+14. **Minimise privilege, maximise API.** Grant permissions sparingly via
+    explicit allowlists with host-stamped identity; expose host abilities
+    through the documented public Bridge API as widely as safely possible.
+    See `rules/generality-and-permissions.md`.
+15. **Do not hardcode — reserve extension points.** Use named host constants
+    and per-card overrides with defaults; keep new fields optional and
+    backward compatible. See `rules/generality-and-permissions.md`.
+16. **Release order and the three distinct actions.** A release runs in this
+    order: feature/fix commits (no suffix) → bump commit (the only version
+    change + only suffix) → docs commit if any (no suffix) → `git push` →
+    `git tag vX.Y.Z` → GitHub release with APK. **Commit** (local only),
+    **push** (remote only) and **release** (the full set) are three separate
+    requests — do only what was asked. See `rules/release-and-ci.md`.
 
 ## Build environment invariants (CPF SDK)
 
@@ -77,4 +96,5 @@ builds and names the APK `To-Do-vX.Y.Z.apk` for attachment to a GitHub release.
 - `rules/theme-and-i18n.md` — monochrome theme and bilingual string rules.
 - `rules/plugin-protocol.md` — manifest schema and Node-compatible runtime.
 - `rules/build-environment.md` — CPF SDK, HOS_SDK_HOME, Gradle mirrors.
-- `rules/release-and-ci.md` — semantic versioning, tags, APK artifacts and the commit version suffix.
+- `rules/release-and-ci.md` — semantic versioning, tags, APK artifacts, commit version suffix (bump commit only), and the release sequence / three distinct actions.
+- `rules/generality-and-permissions.md` — generic host, plugin-owned domains, least privilege + open API, no hardcoding.

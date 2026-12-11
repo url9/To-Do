@@ -87,7 +87,14 @@ Standard npm fields plus a `todoPlugin` section:
   (both localized). The host renders the shell and calls `handler` through the
   bridge for the live numbers `{ done, total, progress, streakDays }`; `title`
   may contain `{date}`, replaced by the host with the current `M/d`. The
-  built-in Statistics Module is exactly such a plugin.
+  built-in Statistics Module is exactly such a plugin. If the handler returns
+  any generic section (see "Generic cards" below) instead of the legacy
+  `{ done, total, streakDays }` shape, the host renders it with the generic
+  card renderer.
+- `contributes.cards` — generic, domain-free cards. Each entry has `id`,
+  `handler`, `icon`, `title` and `subtitle`. The host renders only the shell;
+  the body comes entirely from the handler's returned generic payload. The
+  host attaches no business meaning to any value — the plugin owns its domain.
 - `contributes.tab` — `{ "handler": "tabView" }` upgrades the plugin's tab
   from plain goal cards to live content. The host calls `handler` (no payload)
   and expects:
@@ -157,6 +164,81 @@ domain-specific categories.
 Supported `icon` values: `auto_graph`, `today`, `checklist`, `school`,
 `fitness_center`, `code`, `bolt`, `book`, `translate` (unknown values fall back
 to `extension`).
+
+## Generic cards
+
+The host is a generic runtime: it renders building blocks and never encodes a
+business domain. A `contributes.cards` handler, a `homeCards` handler, or a
+`cards` entry in the tab payload may return any of these optional sections. The
+host draws each one with the monochrome theme and attaches no meaning to the
+values. This is how a vocabulary/trend/calendar feature should be built — in
+the plugin, using only generic primitives.
+
+```json
+{
+  "title": "optional dynamic title",
+  "subtitle": "optional dynamic subtitle",
+  "metrics": [ { "label": "Due today", "value": 12, "icon": "today" } ],
+  "progress": { "value": 12, "total": 300, "label": "optional caption" },
+  "chart": { "points": [1, 3, 2, 7], "labels": [], "label": "optional caption" },
+  "calendar": {
+    "month": "2026-12",
+    "days": [ { "date": "2026-12-04", "value": 214, "today": true, "future": false } ],
+    "heatLevels": [30, 60, 120],
+    "achieved": 3,
+    "tracked": 4
+  },
+  "actions": [
+    { "id": "start", "label": "Start", "icon": "bolt", "handler": "getForm",
+      "payload": { "kind": "example" } }
+  ],
+  "openForm": { "getHandler": "getForm", "saveHandler": "saveForm",
+                "basePayload": { "kind": "example" } }
+}
+```
+
+- `metrics` are labelled values; `icon` is optional.
+- `progress` renders a monochrome ring; `value`/`total` are plugin numbers.
+- `chart` draws a single-colour polyline over unitless `points`.
+- `calendar.days` feeds a four-level heat grid. `heatLevels` (three ascending
+  thresholds) is optional and defaults to `[30, 60, 120]` on the host; a
+  day's `value` maps to one of four opacities. `future` dims a cell.
+- `actions` are buttons. Each either carries an inline `openForm` or invokes
+  `handler` with `payload`; a handler result may itself contain an `openForm`
+  block (next section).
+- All text is supplied by the plugin (already localized by the plugin's own
+  logic). The host hard-codes no user-facing card label.
+
+### openForm — any handler can be a form entry point
+
+Any quick-action handler or card-action handler may return an `openForm`
+block. The host detects it and opens the matching declarative form:
+
+```js
+return {
+  openForm: {
+    getHandler: 'getForm',
+    saveHandler: 'saveForm',
+    basePayload: { kind: 'myForm', id: 'x' }
+  }
+};
+```
+
+The host calls `getHandler` with `basePayload` to obtain the form definition,
+shows the generic form sheet, then calls `saveHandler` with
+`{ ...basePayload, values }`. Both handlers must be present; an empty or
+partial block is ignored and never opens a form. The host never interprets
+field semantics. A card action may also declare the same block inline under
+`actions[].openForm`, skipping the extra handler call.
+
+### Tab roles
+
+Each contributed tab may declare `"role": "primary" | "secondary"` and
+`"closable": true`. Both are declarations only: the host caps each plugin at
+**one primary and two secondary tabs** (named host constants), and the host
+policy layer alone decides whether a tab may actually be closed. A plugin
+cannot close its own or another plugin's tab. Tabs without a `role` keep the
+old behaviour (first tab is primary, the rest secondary).
 
 ## index.js
 

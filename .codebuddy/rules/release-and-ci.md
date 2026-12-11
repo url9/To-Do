@@ -15,9 +15,14 @@ paths: pubspec.yaml,CHANGELOG.md
 
 ## Commit message version suffix
 
-Every versioned commit ends its subject with a version tag in parentheses.
-The suffix depends on whether the commit **changed the Bridge API** (the API
-version in `assets/bridge/protocol.json` and `todo-bridge.js`):
+**Only the dedicated bump commit carries a version suffix.** Feature, fix,
+refactor, test and docs commits carry **no** suffix, even when they ship in the
+same release as the bump. A commit that does not itself change a version number
+must not claim one in its subject — do not tag a commit `(vX.Y.Z)` just because
+it is part of that release.
+
+The bump commit's suffix depends on whether that release **changed the Bridge
+API** (the API version in `assets/bridge/protocol.json` and `todo-bridge.js`):
 
 - **API changed** → `(API X.Y, vA.B.C)` — e.g. `(API 2.4, v0.11.0)`.
 - **API unchanged** → `(vA.B.C)` only — e.g. `(v0.10.0)`.
@@ -60,6 +65,31 @@ to new commits.
 - Breaking-change marker `<type>!:` applies **from Bridge API 3.0.0
   (`v0.12.0`, commit `b847ebd`)** onward. Earlier breaking commits (all API 2.x
   bumps) do not carry `!` and must not be edited to add it.
+
+## Release sequence and the three distinct actions
+
+A full release is prepared as an ordered sequence of commits, then pushed,
+tagged and published. The order is fixed:
+
+1. **Feature/fix commits** — the actual code changes. **No version suffix.**
+2. **Bump commit** — the *only* commit that changes version numbers
+   (`pubspec.yaml`, `assets/bridge/protocol.json` version/description,
+   `todo-bridge.js` version, `test/async_bridge_test.dart` assertion,
+   `CHANGELOG.md`). This is the *only* commit that carries the version suffix.
+3. **Docs commit** (if needed) — documentation-only changes. **No version suffix.**
+4. `git push` — publish the commits to the remote.
+5. `git tag vX.Y.Z` — tag the final release commit (HEAD after the docs commit).
+6. GitHub release with title `vX.Y.Z` and `To-Do-vX.Y.Z.apk` attached.
+
+Three actions are distinct and must not be conflated:
+
+- **Commit** = a local git commit only; nothing is published.
+- **Push** = send local commits to the remote; no tag, no release.
+- **Release** = the full set: feature/fix + bump + docs commits, push, tag and
+  the GitHub release with its APK artifact.
+
+When asked to "commit", do only step 1–3 locally. When asked to "push", do only
+step 4. When asked to "release" / "publish", do the entire sequence.
 
 ## Manual release
 
