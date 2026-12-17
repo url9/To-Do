@@ -263,6 +263,7 @@ class PluginCardPayload {
   const PluginCardPayload({
     this.title,
     this.subtitle,
+    this.anchor,
     this.metrics = const <PluginCardMetric>[],
     this.progress,
     this.chart,
@@ -273,6 +274,11 @@ class PluginCardPayload {
 
   final String? title;
   final String? subtitle;
+
+  /// Optional section anchor id. A tab sidebar item with `target` equal to this
+  /// value scrolls to this card. Purely a navigation handle — no business
+  /// meaning is attached by the host.
+  final String? anchor;
   final List<PluginCardMetric> metrics;
   final PluginCardProgress? progress;
   final PluginCardChart? chart;
@@ -302,6 +308,7 @@ class PluginCardPayload {
     return PluginCardPayload(
       title: json['title'] as String?,
       subtitle: json['subtitle'] as String?,
+      anchor: json['anchor'] as String?,
       metrics: metrics,
       progress: PluginCardProgress.fromJson(json['progress']),
       chart: PluginCardChart.fromJson(json['chart']),

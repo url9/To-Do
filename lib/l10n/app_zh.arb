@@ -99,7 +99,6 @@
   "selectCategory": "选择分类",
   "noRecipe": "无需额外配置",
   "reset": "重置",
-  "pluginTabIntro": "由该插件提供的目标与进度。",
   "noGoals": "该插件暂无目标",
   "noGoalsHint": "启用一个提供目标的插件后，会在这里显示。",
   "enabledOnly": "安装并启用插件后，这里会显示快捷操作。",
@@ -351,5 +350,9 @@
         "type": "String"
       }
     }
+  },
+  "tabSidebarOpen": "打开分区菜单",
+  "@tabSidebarOpen": {
+    "description": "Tooltip for the button that opens a plugin tab's own section sidebar"
   }
 }

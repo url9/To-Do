@@ -608,12 +608,6 @@ abstract class AppLocalizations {
   /// **'Reset'**
   String get reset;
 
-  /// No description provided for @pluginTabIntro.
-  ///
-  /// In en, this message translates to:
-  /// **'Goals and progress contributed by this plugin.'**
-  String get pluginTabIntro;
-
   /// No description provided for @noGoals.
   ///
   /// In en, this message translates to:
@@ -1633,6 +1627,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Last used: {days}d ago'**
   String storageLastUsedDays(String days);
+
+  /// Tooltip for the button that opens a plugin tab's own section sidebar
+  ///
+  /// In en, this message translates to:
+  /// **'Open section menu'**
+  String get tabSidebarOpen;
 }
 
 class _AppLocalizationsDelegate

@@ -103,7 +103,7 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             for (final entry in state.enabledHomeCards)
               _PluginHomeCard(record: entry.$1, card: entry.$2, dateLabel: dateLabel),
-            for (final entry in state.enabledCards)
+            for (final entry in state.enabledHomeMirrorCards)
               _PluginGenericCard(record: entry.$1, card: entry.$2),
             SectionHeader(title: l10n.smartLists),
             for (final smart in SmartList.values)

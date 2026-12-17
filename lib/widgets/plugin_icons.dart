@@ -24,6 +24,7 @@ IconData pluginIcon(String name) => switch (name) {
       'music_note' => Icons.music_note_outlined,
       'flag' => Icons.flag_outlined,
       'workspace_premium' => Icons.workspace_premium_outlined,
+      'menu' => Icons.menu,
       _ => Icons.bolt,
     };
 
@@ -46,4 +47,5 @@ const List<String> kPluginIconNames = <String>[
   'flag',
   'workspace_premium',
   'add',
+  'menu',
 ];

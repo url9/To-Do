@@ -270,9 +270,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reset => 'Reset';
 
   @override
-  String get pluginTabIntro => 'Goals and progress contributed by this plugin.';
-
-  @override
   String get noGoals => 'No goals from this plugin';
 
   @override
@@ -816,4 +813,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String storageLastUsedDays(String days) {
     return 'Last used: ${days}d ago';
   }
+
+  @override
+  String get tabSidebarOpen => 'Open section menu';
 }

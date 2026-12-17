@@ -719,6 +719,14 @@ class AppState extends ChangeNotifier {
           for (final card in cardsFor(record)) (record, card),
       ];
 
+  /// Generic cards that explicitly opted into the home screen via
+  /// `mirrorToHome`. The home list consumes only these; every generic card
+  /// still renders in its own plugin tab regardless of this flag.
+  List<(PluginRecord, PluginCard)> get enabledHomeMirrorCards => <(PluginRecord, PluginCard)>[
+        for (final entry in enabledCards)
+          if (entry.$2.mirrorToHome) entry,
+      ];
+
   /// All quick actions contributed by enabled plugins, paired with their owner.
   /// The pull-down tray renders exactly this list, so any plugin can add a
   /// shortcut through the same public contribution point as the built-in.

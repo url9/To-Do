@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:todo/l10n/app_localizations.dart';
 import 'package:todo/models/plugin.dart';
 import 'package:todo/models/plugin_card.dart';
+import 'package:todo/models/plugin_tab_sidebar.dart';
 import 'package:todo/models/todo.dart';
 import 'package:todo/providers/app_state.dart';
 import 'package:todo/widgets/plugin_card_body.dart';
@@ -24,10 +25,53 @@ import 'package:todo/widgets/todo_editor_sheet.dart';
 ///    plugin handler through the bridge.
 ///  - otherwise the tab falls back to the manifest goals rendered as
 ///    full-width cards, exactly like earlier versions.
-class PluginTabScreen extends StatelessWidget {
+class PluginTabScreen extends StatefulWidget {
   const PluginTabScreen({super.key, required this.tab});
 
   final PluginTab tab;
+
+  @override
+  State<PluginTabScreen> createState() => _PluginTabScreenState();
+}
+
+class _PluginTabScreenState extends State<PluginTabScreen> {
+  /// Sidebar declared by the tabView handler. _TabContent publishes it after
+  /// each load; the title-level menu button and the drawer both read it.
+  PluginTabSidebar _sidebar = const PluginTabSidebar();
+
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+
+  /// Anchor registry shared with _TabContent. Each rendered section/card puts
+  /// its GlobalKey here under a stable id; a sidebar row scrolls to that anchor.
+  final Map<String, GlobalKey> _anchors = <String, GlobalKey>{};
+
+  GlobalKey anchorFor(String id) =>
+      _anchors.putIfAbsent(id, () => GlobalKey(debugLabel: 'tab-anchor:$id'));
+
+  void publishSidebar(PluginTabSidebar sidebar) {
+    if (sidebar == _sidebar) return;
+    // Defer: setState mid-build (from _TabContent's builder) is not allowed.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _sidebar = sidebar);
+    });
+  }
+
+  void scrollToAnchor(String target) {
+    final anchorContext = _anchors[target]?.currentContext;
+    _scaffoldKey.currentState?.closeDrawer();
+    if (anchorContext == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Scrollable.ensureVisible(
+        anchorContext,
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+        alignment: 0.05,
+      );
+    });
+  }
+
+  void _openDrawer() => _scaffoldKey.currentState?.openDrawer();
 
   @override
   Widget build(BuildContext context) {
@@ -36,28 +80,46 @@ class PluginTabScreen extends StatelessWidget {
     final locale = l10n.localeName;
 
     final plugin = state.enabledPlugins
-        .where((p) => p.manifest.id == tab.pluginId)
+        .where((p) => p.manifest.id == widget.tab.pluginId)
         .toList();
     final goals = <PluginGoal>[
       for (final record in plugin) ...record.manifest.goals,
     ];
 
     return Scaffold(
-      appBar: AppBar(title: Text(tab.title.get(locale))),
+      key: _scaffoldKey,
+      appBar: AppBar(
+        leading: _sidebar.isEmpty
+            ? null
+            : IconButton(
+                tooltip: l10n.tabSidebarOpen,
+                icon: Icon(pluginIcon(_sidebar.menuIcon)),
+                onPressed: _openDrawer,
+              ),
+        title: Text(widget.tab.title.get(locale)),
+      ),
+      drawer: _sidebar.isEmpty
+          ? null
+          : _TabSidebarDrawer(
+              sidebar: _sidebar,
+              title: widget.tab.title.get(locale),
+              locale: locale,
+              onNavigate: scrollToAnchor,
+            ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
           children: [
-            Text(tab.title.get(locale),
-                style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.8)),
-            const SizedBox(height: 8),
-            Text(l10n.pluginTabIntro,
-                style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant, height: 1.5)),
-            const SizedBox(height: 18),
             if (goals.isEmpty)
               _emptyGoals(l10n, Theme.of(context).colorScheme)
             else if (plugin.isNotEmpty && plugin.first.manifest.tabHandler != null)
-              _TabContent(record: plugin.first, handler: plugin.first.manifest.tabHandler!, goals: goals)
+              _TabContent(
+                record: plugin.first,
+                handler: plugin.first.manifest.tabHandler!,
+                goals: goals,
+                onSidebar: publishSidebar,
+                anchorFor: anchorFor,
+              )
             else ...[
               SectionHeader(title: l10n.weeklyGoal),
               ...goals.map(
@@ -93,14 +155,79 @@ class PluginTabScreen extends StatelessWidget {
   }
 }
 
+/// The plugin tab's OWN sidebar (not the host app navigation). A generic list
+/// of plugin-supplied navigation rows; tapping one closes the drawer and
+/// scrolls the tab body to a named section/card anchor. Every label and icon
+/// comes from the plugin handler — the host attaches no business meaning.
+class _TabSidebarDrawer extends StatelessWidget {
+  const _TabSidebarDrawer({
+    required this.sidebar,
+    required this.title,
+    required this.locale,
+    required this.onNavigate,
+  });
+
+  final PluginTabSidebar sidebar;
+  final String title;
+  final String locale;
+  final void Function(String target) onNavigate;
+
+  @override
+  Widget build(BuildContext context) {
+    return Drawer(
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+              child: Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                children: [
+                  for (final item in sidebar.items)
+                    ListTile(
+                      leading: item.icon.isEmpty
+                          ? null
+                          : Icon(pluginIcon(item.icon), size: 22),
+                      title: Text(item.label.get(locale)),
+                      onTap: () => onNavigate(item.target),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Live tab content: goal grid + timeline + achievement calendar.
 /// The month selector re-invokes the handler with a `{month: 'YYYY-MM'}` payload.
 class _TabContent extends StatefulWidget {
-  const _TabContent({required this.record, required this.handler, required this.goals});
+  const _TabContent({
+    required this.record,
+    required this.handler,
+    required this.goals,
+    required this.onSidebar,
+    required this.anchorFor,
+  });
 
   final PluginRecord record;
   final String handler;
   final List<PluginGoal> goals;
+  final void Function(PluginTabSidebar sidebar) onSidebar;
+  final GlobalKey Function(String id) anchorFor;
 
   @override
   State<_TabContent> createState() => _TabContentState();
@@ -207,10 +334,17 @@ class _TabContentState extends State<_TabContent> {
             .where((p) => p.hasGenericContent)
             .toList();
 
+        // Publish the plugin tab's own sidebar declaration. Host reads no
+        // business meaning — it just renders rows and scrolls to anchors.
+        widget.onSidebar(PluginTabSidebar.fromJson(data['tabSidebar']));
+
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SectionHeader(title: l10n.weeklyGoal),
+            KeyedSubtree(
+              key: widget.anchorFor('goals'),
+              child: SectionHeader(title: l10n.weeklyGoal),
+            ),
             if (goalRows.isNotEmpty)
               GridView.count(
                 crossAxisCount: 2,
@@ -265,17 +399,26 @@ class _TabContentState extends State<_TabContent> {
               ),
             if (board != null && (board['columns'] as List? ?? const <dynamic>[]).isNotEmpty) ...[
               const SizedBox(height: 18),
-              SectionHeader(title: l10n.boardTitle),
+              KeyedSubtree(
+                key: widget.anchorFor('board'),
+                child: SectionHeader(title: l10n.boardTitle),
+              ),
               _Board(board: board),
             ],
             if (timeline != null) ...[
               const SizedBox(height: 18),
-              SectionHeader(title: l10n.timelineTitle),
+              KeyedSubtree(
+                key: widget.anchorFor('timeline'),
+                child: SectionHeader(title: l10n.timelineTitle),
+              ),
               _TimelineSection(record: widget.record, section: timeline, onChanged: _bump),
             ],
             if (calendar != null) ...[
               const SizedBox(height: 18),
-              SectionHeader(title: l10n.calendarTitle),
+              KeyedSubtree(
+                key: widget.anchorFor('calendar'),
+                child: SectionHeader(title: l10n.calendarTitle),
+              ),
               _CalendarSection(
                 record: widget.record,
                 section: calendar,
@@ -287,7 +430,10 @@ class _TabContentState extends State<_TabContent> {
             ],
             if (habits != null) ...[
               const SizedBox(height: 18),
-              SectionHeader(title: l10n.habitsTitle),
+              KeyedSubtree(
+                key: widget.anchorFor('habits'),
+                child: SectionHeader(title: l10n.habitsTitle),
+              ),
               _HabitsSection(
                 record: widget.record,
                 section: habits,
@@ -302,7 +448,10 @@ class _TabContentState extends State<_TabContent> {
             ],
             if (schedule != null) ...[
               const SizedBox(height: 18),
-              SectionHeader(title: l10n.scheduleTitle),
+              KeyedSubtree(
+                key: widget.anchorFor('schedule'),
+                child: SectionHeader(title: l10n.scheduleTitle),
+              ),
               _ScheduleSection(
                 record: widget.record,
                 section: schedule,
@@ -315,25 +464,33 @@ class _TabContentState extends State<_TabContent> {
                 ),
               ),
             ],
-            for (final card in cards) ...[
+            for (var i = 0; i < cards.length; i++) ...[
               const SizedBox(height: 18),
-              if (card.title != null && card.title!.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Text(card.title!,
-                      style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w800)),
-                ),
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  border: Border.all(color: Theme.of(context).colorScheme.outline),
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: PluginCardBody(
-                  pluginId: widget.record.manifest.id,
-                  payload: card,
-                  onChanged: _bump,
+              KeyedSubtree(
+                key: widget.anchorFor(cards[i].anchor ?? 'card-$i'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (cards[i].title != null && cards[i].title!.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Text(cards[i].title!,
+                            style: const TextStyle(
+                                fontSize: 15, fontWeight: FontWeight.w800)),
+                      ),
+                    Container(
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: Theme.of(context).colorScheme.outline),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: PluginCardBody(
+                        pluginId: widget.record.manifest.id,
+                        payload: cards[i],
+                        onChanged: _bump,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

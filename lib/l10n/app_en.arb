@@ -99,7 +99,6 @@
   "selectCategory": "Select category",
   "noRecipe": "No extra configuration",
   "reset": "Reset",
-  "pluginTabIntro": "Goals and progress contributed by this plugin.",
   "noGoals": "No goals from this plugin",
   "noGoalsHint": "Enable a plugin that contributes goals to see them here.",
   "enabledOnly": "Actions appear when a plugin is installed and enabled.",
@@ -375,5 +374,9 @@
         "type": "String"
       }
     }
+  },
+  "tabSidebarOpen": "Open section menu",
+  "@tabSidebarOpen": {
+    "description": "Tooltip for the button that opens a plugin tab's own section sidebar"
   }
 }

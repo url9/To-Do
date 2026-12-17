@@ -154,6 +154,12 @@ class PluginHomeCard {
 /// A generic card contributed by a plugin. The host renders only the shell;
 /// the card body comes from [handler]'s return value (see `PluginCardPayload`).
 /// No business meaning is attached to the card — the plugin owns its content.
+///
+/// A generic card renders in the plugin's tab by default. [mirrorToHome] opts
+/// the card into the home screen as well; the host's home list consumes only
+/// cards that explicitly ask to be mirrored, never the whole set. This is a
+/// placement request, not a business flag — homeCards are home-only by
+/// definition and carry no such option.
 class PluginCard {
   const PluginCard({
     required this.id,
@@ -161,6 +167,7 @@ class PluginCard {
     this.subtitle = const LocalizedText(en: '', zh: ''),
     this.icon = 'auto_graph',
     this.handler = 'render',
+    this.mirrorToHome = false,
   });
 
   final String id;
@@ -168,6 +175,7 @@ class PluginCard {
   final LocalizedText subtitle;
   final String icon;
   final String handler;
+  final bool mirrorToHome;
 
   factory PluginCard.fromJson(Map<String, dynamic> json) => PluginCard(
         id: json['id'] as String? ?? '',
@@ -175,6 +183,7 @@ class PluginCard {
         subtitle: LocalizedText.fromJson(json['subtitle'] ?? ''),
         icon: json['icon'] as String? ?? 'auto_graph',
         handler: json['handler'] as String? ?? 'render',
+        mirrorToHome: json['mirrorToHome'] as bool? ?? false,
       );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -183,6 +192,7 @@ class PluginCard {
         'subtitle': subtitle.toJson(),
         'icon': icon,
         'handler': handler,
+        if (mirrorToHome) 'mirrorToHome': true,
       };
 }
 

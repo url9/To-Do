@@ -268,9 +268,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get reset => '重置';
 
   @override
-  String get pluginTabIntro => '由该插件提供的目标与进度。';
-
-  @override
   String get noGoals => '该插件暂无目标';
 
   @override
@@ -805,4 +802,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String storageLastUsedDays(String days) {
     return '上次使用：$days 天前';
   }
+
+  @override
+  String get tabSidebarOpen => '打开分区菜单';
 }
