@@ -34,7 +34,9 @@
  * the original host. API 3.7 changes no JS surface either: the host runs each
  * plugin on its own isolate, so a synchronous loop can no longer freeze the app
  * and is preempted after ten seconds of JavaScript CPU time per evaluation, the
- * sandbox is discarded and the next run starts from a clean context.
+ * sandbox is discarded and the next run starts from a clean context. API 3.8
+ * changes no JS surface: generic cards can opt into the home screen, carry an
+ * anchor, and a tabView payload may declare a generic per-tab sidebar.
  */
 (function (global) {
   if (typeof global.__TODO_INTENTS__ === 'undefined') global.__TODO_INTENTS__ = [];
@@ -124,8 +126,9 @@
     // 3.6 re-validates every redirect host-side (no JS surface change); 3.6.1
     // fixes how host results are encoded into the sandbox (object, not string);
     // 3.7 runs each plugin on its own host isolate, so a synchronous loop is
-    // preempted instead of freezing the app (no JS surface change).
-    version: '3.7.0',
+    // preempted instead of freezing the app (no JS surface change); 3.8 adds
+    // card mirrorToHome/anchor and a generic tabSidebar payload (no JS change).
+    version: '3.8.0',
 
     // ---- Tasks ------------------------------------------------------------
     tasks: {

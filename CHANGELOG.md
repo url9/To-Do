@@ -5,6 +5,30 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.0] - 2026-12-17
+
+### Added (Bridge API 3.8.0, non-breaking)
+
+- **Cards render in their plugin tab by default.** A `contributes.cards` entry
+  may now set `"mirrorToHome": true` to also appear on the home screen. The home
+  list consumes only cards that explicitly opt in, so a plugin can keep its
+  generic cards tab-only. `contributes.homeCards` remain home-only by definition
+  and carry no such flag. This makes render placement a host-decided,
+  plugin-requested choice rather than an unconditional home mirror.
+- **Generic per-tab sidebar.** A tabView handler may return a `tabSidebar`
+  block (`menuIcon` + generic `items` of `id`/`label`/`icon`/`target`) to give
+  that one plugin tab its own section navigation. A button to the left of the
+  tab title opens a drawer; tapping a row scrolls the tab body to a named
+  section/card anchor. It is entirely separate from the host `NavigationBar`
+  and any app-level drawer, and disappears with the tab. Every label, icon and
+  target comes from the plugin; the host attaches no business meaning.
+- **Card `anchor`.** A generic card payload may declare an `anchor` id so a tab
+  sidebar item can scroll to it. Built-in section anchors are the payload keys
+  `goals`, `board`, `timeline`, `calendar`, `habits`, `schedule`.
+
+These are additive contribution/payload-schema changes recorded as Bridge API
+3.8.0. No `require('todo')` method, option or field changed.
+
 ## [0.21.0] - 2026-12-11
 
 ### Added (non-breaking)
