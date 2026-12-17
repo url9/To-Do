@@ -57,6 +57,13 @@ the root instruction loaded into every session. Scoped rules live in
     `git tag vX.Y.Z` → GitHub release with APK. **Commit** (local only),
     **push** (remote only) and **release** (the full set) are three separate
     requests — do only what was asked. See `rules/release-and-ci.md`.
+17. **Render ownership + tab-only UI extensions.** Generic cards render in the
+    plugin tab by default; a card opts into the home screen with
+    `mirrorToHome: true` (homeCards are home-only by definition). Tab-local UI
+    such as the tab sidebar uses `tab`-prefixed names (`tabSidebar`,
+    `PluginTabSidebar`) and is never confused with host navigation surfaces.
+    Its items are generic data (`id`/`label`/`icon`/`target`) with no business
+    meaning in the host. See `rules/generality-and-permissions.md`.
 
 ## Build environment invariants (CPF SDK)
 

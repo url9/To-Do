@@ -92,9 +92,14 @@ Standard npm fields plus a `todoPlugin` section:
   `{ done, total, streakDays }` shape, the host renders it with the generic
   card renderer.
 - `contributes.cards` — generic, domain-free cards. Each entry has `id`,
-  `handler`, `icon`, `title` and `subtitle`. The host renders only the shell;
-  the body comes entirely from the handler's returned generic payload. The
-  host attaches no business meaning to any value — the plugin owns its domain.
+  `handler`, `icon`, `title` and `subtitle`, plus an optional `mirrorToHome`.
+  The host renders only the shell; the body comes entirely from the handler's
+  returned generic payload. The host attaches no business meaning to any
+  value — the plugin owns its domain. A generic card renders **in its plugin
+  tab by default**; set `"mirrorToHome": true` to also show it on the home
+  screen. The home list consumes only cards that explicitly opt in, so a plugin
+  can keep its cards tab-only. `contributes.homeCards` are home-only by
+  definition and do **not** carry this flag.
 - `contributes.tab` — `{ "handler": "tabView" }` upgrades the plugin's tab
   from plain goal cards to live content. The host calls `handler` (no payload)
   and expects:
@@ -162,8 +167,8 @@ Categories are free-form strings chosen by the plugin; the core app adds no
 domain-specific categories.
 
 Supported `icon` values: `auto_graph`, `today`, `checklist`, `school`,
-`fitness_center`, `code`, `bolt`, `book`, `translate` (unknown values fall back
-to `extension`).
+`fitness_center`, `code`, `bolt`, `book`, `translate`, `menu` (unknown values
+fall back to `extension`; `menu` is the default tab-sidebar open button).
 
 ## Generic cards
 
@@ -178,6 +183,7 @@ the plugin, using only generic primitives.
 {
   "title": "optional dynamic title",
   "subtitle": "optional dynamic subtitle",
+  "anchor": "optional-section-id",
   "metrics": [ { "label": "Due today", "value": 12, "icon": "today" } ],
   "progress": { "value": 12, "total": 300, "label": "optional caption" },
   "chart": { "points": [1, 3, 2, 7], "labels": [], "label": "optional caption" },
@@ -197,6 +203,8 @@ the plugin, using only generic primitives.
 }
 ```
 
+- `anchor` is an optional navigation handle. A tab sidebar item whose `target`
+  equals this value scrolls to the card. It carries no business meaning.
 - `metrics` are labelled values; `icon` is optional.
 - `progress` renders a monochrome ring; `value`/`total` are plugin numbers.
 - `chart` draws a single-colour polyline over unitless `points`.
@@ -240,6 +248,41 @@ policy layer alone decides whether a tab may actually be closed. A plugin
 cannot close its own or another plugin's tab. Tabs without a `role` keep the
 old behaviour (first tab is primary, the rest secondary).
 
+### Tab sidebar — a plugin tab's own section navigation
+
+A tabView handler may return a `tabSidebar` block to give **that one tab** its
+own navigation drawer. This is entirely separate from the host app's bottom
+`NavigationBar` or any app-level drawer: it lives inside the single plugin tab,
+is opened by a button to the **left of the tab title**, and disappears with the
+tab. The plugin declares every row; the host renders only the shell and scrolls
+the tab body to the requested anchor — it interprets no business meaning.
+
+```json
+{
+  "tabSidebar": {
+    "menuIcon": "menu",
+    "items": [
+      { "id": "n-goals", "label": { "en": "Goals", "zh": "目标" }, "icon": "today", "target": "goals" },
+      { "id": "n-progress", "label": "Progress", "icon": "auto_graph", "target": "progress-card" }
+    ]
+  }
+}
+```
+
+- `menuIcon` names the icon for the open button (see the icon list below). It is
+  optional and defaults to `menu` (the three-bar hamburger). If the block is
+  absent or `items` is empty, no button and no drawer are shown at all.
+- Each `items[]` row has `id`, `label` (a string or `{en, zh}`), optional `icon`,
+  and `target`. `label`/`icon` come from the plugin (already localized by it).
+- `target` is a **section/card anchor id**. Built-in section anchors are the
+  payload keys `goals`, `board`, `timeline`, `calendar`, `habits`, `schedule`;
+  a generic card is anchored by its own `anchor` field (or `card-<index>` when
+  omitted). Tapping a row closes the drawer and scrolls the tab body to that
+  anchor. An unknown target is a no-op, never a crash.
+- No method, option or field on `require('todo')` changed for this feature; it
+  is payload-only. The contribution/payload schema changes landed in Bridge API
+  3.8 (see `protocol.json`), but the `require('todo')` surface is untouched.
+
 ## index.js
 
 A CommonJS module. `assets/bridge/node-shim.js` supplies `module`, `exports`,
@@ -263,7 +306,7 @@ synchronous and crash-safe: a plugin never calls Dart directly. It reads a
 snapshot and records **intents** that the host validates and applies after the
 handler returns. A throwing or malformed plugin cannot corrupt host state.
 
-## Host API — `require('todo')` (v3.7)
+## Host API — `require('todo')` (v3.8)
 
 `require('todo')` always returns the bridge object (in a plain script it is an
 empty stub; the host injects the real bridge before every handler call).
@@ -297,7 +340,7 @@ returns; each returns `{ op, ok: true }`.
 | `capabilities` | `get`, `has` (API 3.5; what works on this platform) |
 | `notify` | `show`, `clear` (API 3.4; gated by the Notifications switch in API 3.5) |
 
-The top-level `version` string is the host API version (`3.7.0`), on its own
+The top-level `version` string is the host API version (`3.8.0`), on its own
 semantic-version track independent of the app version.
 
 ### Tasks & lists (namespace `tasks` / `lists`)

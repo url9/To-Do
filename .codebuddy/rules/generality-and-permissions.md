@@ -57,3 +57,25 @@ Design for changes the user has not asked for yet. In particular:
 - **Optional and additive.** New payload fields and contribution keys are
   optional and backward compatible. Old plugins that omit them keep working;
   absent data falls back to a documented host default.
+
+## 4. Render ownership and tab-only UI extensions
+
+Where a contributed item renders is a host decision that the plugin may
+*request*, never a per-business special case in host code.
+
+- **Generic cards render in the plugin tab by default.** A `contributes.cards`
+  entry may set `mirrorToHome: true` to also appear on the home screen. The host
+  home list consumes only those explicitly mirrored cards; it never mirrors the
+  whole set. `contributes.homeCards` are home-only by definition and carry no
+  "show in tab" flag — a home card is a home card.
+- **Tab-local UI extensions use tab-only names.** Anything a plugin adds inside
+  its own tab (e.g. the tab sidebar) is namespaced with a `tab` prefix in both
+  the wire field (`tabSidebar`) and Dart identifiers (`PluginTabSidebar`). It
+  must never be confused with or reuse the host app's navigation surfaces
+  (`NavigationBar`, `NavTarget`, app drawer). A plugin tab sidebar is **inside**
+  that one tab, is opened by a button to the left of the tab title, and its
+  icon is plugin-supplied with a host default (the hamburger menu).
+- **Sidebar items are generic.** Each item carries generic data — `id`,
+  `label`, `icon`, `target` — where `target` names a host section/card anchor.
+  The host only scrolls to anchors; it interprets no business meaning. Labels,
+  icons and which anchors are listed all come from the plugin handler.
