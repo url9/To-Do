@@ -275,13 +275,78 @@ the tab body to the requested anchor — it interprets no business meaning.
 - Each `items[]` row has `id`, `label` (a string or `{en, zh}`), optional `icon`,
   and `target`. `label`/`icon` come from the plugin (already localized by it).
 - `target` is a **section/card anchor id**. Built-in section anchors are the
-  payload keys `goals`, `board`, `timeline`, `calendar`, `habits`, `schedule`;
-  a generic card is anchored by its own `anchor` field (or `card-<index>` when
-  omitted). Tapping a row closes the drawer and scrolls the tab body to that
-  anchor. An unknown target is a no-op, never a crash.
+  payload keys `goals`, `board`, `timeline`, `calendar`, `habits`, `schedule`,
+  `grid`; a generic card is anchored by its own `anchor` field (or `card-<index>`
+  when omitted). Tapping a row closes the drawer and scrolls the tab body to
+  that anchor. An unknown target is a no-op, never a crash.
 - No method, option or field on `require('todo')` changed for this feature; it
   is payload-only. The contribution/payload schema changes landed in Bridge API
   3.8 (see `protocol.json`), but the `require('todo')` surface is untouched.
+
+### Generic grid section (`grid`)
+
+A tabView handler may return a `grid` block to render a **generic data grid**.
+This is a domain-free table: the host draws the shell only and attaches no
+meaning to the data, so the same primitive covers a timetable, a comparison
+matrix, a scoreboard or any other row/column data. The plugin owns every label,
+value and emphasis decision; the host never sorts, deduplicates or interprets
+anything. Rendering is anchored at `grid` (or the optional `anchor` field), so
+a `tabSidebar` row with `target: "grid"` scrolls to it. If the host does not
+recognise the key it is ignored harmlessly.
+
+```json
+{
+  "grid": {
+    "title": "optional section title",
+    "anchor": "grid",
+    "columns": [
+      { "label": "09:00-09:40" },
+      { "label": { "en": "10:00", "zh": "10:00" } }
+    ],
+    "rows": [
+      {
+        "label": { "en": "Mon", "zh": "周一" },
+        "cells": [
+          { "text": "Alpha", "tone": 2 },
+          null
+        ]
+      }
+    ],
+    "activeColumn": 1,
+    "activeRow": 0,
+    "activeCells": [ { "row": 0, "column": 1 } ],
+    "actions": [
+      { "id": "add", "label": "Add", "icon": "add",
+        "openForm": { "getHandler": "getForm", "saveHandler": "saveForm",
+                      "basePayload": { "kind": "cell" } } }
+    ]
+  }
+}
+```
+
+- `columns[]` are the column headers; each `label` is a string or `{en, zh}`
+  already localized by the plugin. `rows[]` each carry a `label` and a `cells`
+  array aligned to the columns. A `null` cell is a light placeholder.
+- `cells[]` entries are `{ "text", "tone" }` (or a plain string shorthand).
+  `text` is plugin-supplied. `tone` is an **opaque non-negative band index** the
+  host maps onto its single-hue palette (higher = stronger swatch); the host
+  assigns no category meaning to the number. Ordering and counts are entirely
+  plugin-controlled.
+- `activeColumn` / `activeRow` are plain zero-based indices (`-1` = none) that
+  the host emphasizes; it does not know *why* that column/row is active.
+- `activeCells[]` emphasizes individual cells with a ring. Each entry is
+  `{ "row", "column" }` (zero-based); malformed/negative entries are dropped.
+  This is independent of `activeColumn` / `activeRow` and may be combined with
+  them.
+- `actions[]` reuse the exact generic action seam as cards (inline `openForm`
+  or a `handler` whose result may contain `openForm`) — see above. The host
+  never interprets an action's meaning.
+- `title` and column/row/cell text are all plugin-supplied (already localized).
+  The host hard-codes no user-facing data label.
+
+Like the other tab payload keys this is additive and payload-only: no
+`require('todo')` method, option or field changed. Recorded as Bridge API 3.9 in
+`protocol.json`; the `require('todo')` surface is untouched.
 
 ## index.js
 
@@ -306,7 +371,7 @@ synchronous and crash-safe: a plugin never calls Dart directly. It reads a
 snapshot and records **intents** that the host validates and applies after the
 handler returns. A throwing or malformed plugin cannot corrupt host state.
 
-## Host API — `require('todo')` (v3.8)
+## Host API — `require('todo')` (v3.9)
 
 `require('todo')` always returns the bridge object (in a plain script it is an
 empty stub; the host injects the real bridge before every handler call).
@@ -340,7 +405,7 @@ returns; each returns `{ op, ok: true }`.
 | `capabilities` | `get`, `has` (API 3.5; what works on this platform) |
 | `notify` | `show`, `clear` (API 3.4; gated by the Notifications switch in API 3.5) |
 
-The top-level `version` string is the host API version (`3.8.0`), on its own
+The top-level `version` string is the host API version (`3.9.0`), on its own
 semantic-version track independent of the app version.
 
 ### Tasks & lists (namespace `tasks` / `lists`)
