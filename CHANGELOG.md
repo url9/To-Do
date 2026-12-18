@@ -5,6 +5,31 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.0] - 2026-12-18
+
+### Added (Bridge API 3.9.0, non-breaking)
+
+- **Generic data grid section.** A tabView handler may return a `grid` block
+  to render a domain-free table: plugin-supplied `columns` and `rows` (each with
+  a localized label), and `cells` holding `{ text, tone }` (or a null
+  placeholder). `tone` is an opaque non-negative band index the host maps onto
+  its single-hue palette — the host assigns no category meaning to it. Row and
+  column order, counts and all text are entirely plugin-controlled; the host
+  sorts, deduplicates and interprets nothing.
+- **Row, column and single-cell emphasis.** `activeColumn` / `activeRow` are
+  plain zero-based indices (`-1` = none) the host emphasizes, and `activeCells`
+  is a list of `{ row, column }` coordinates each drawn with an emphasis ring.
+  These may be combined; the host never interprets why a region is active.
+- **Grid actions and navigation.** A `grid` block may carry generic `actions`
+  that reuse the existing openForm seam (inline `openForm` or a handler whose
+  result contains one), so an import/edit action opens a form and refreshes the
+  grid on submit. The section is anchored at `grid` (or its own `anchor`), so a
+  plugin tab's `tabSidebar` row with `target: "grid"` scrolls to it; an
+  unrecognized key is ignored harmlessly.
+
+These are additive payload-schema changes recorded as Bridge API 3.9.0. No
+`require('todo')` method, option or field changed.
+
 ## [0.22.0] - 2026-12-17
 
 ### Added (Bridge API 3.8.0, non-breaking)

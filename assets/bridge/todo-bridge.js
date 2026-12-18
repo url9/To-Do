@@ -36,7 +36,10 @@
  * and is preempted after ten seconds of JavaScript CPU time per evaluation, the
  * sandbox is discarded and the next run starts from a clean context. API 3.8
  * changes no JS surface: generic cards can opt into the home screen, carry an
- * anchor, and a tabView payload may declare a generic per-tab sidebar.
+ * anchor, and a tabView payload may declare a generic per-tab sidebar. API 3.9
+ * changes no JS surface either: a tabView payload may declare a generic data
+ * grid (plugin-supplied columns/rows/cells, opaque tone bands and row/column/
+ * cell emphasis) reusing the openForm action seam.
  */
 (function (global) {
   if (typeof global.__TODO_INTENTS__ === 'undefined') global.__TODO_INTENTS__ = [];
@@ -127,8 +130,9 @@
     // fixes how host results are encoded into the sandbox (object, not string);
     // 3.7 runs each plugin on its own host isolate, so a synchronous loop is
     // preempted instead of freezing the app (no JS surface change); 3.8 adds
-    // card mirrorToHome/anchor and a generic tabSidebar payload (no JS change).
-    version: '3.8.0',
+    // card mirrorToHome/anchor and a generic tabSidebar payload (no JS change);
+    // 3.9 adds a generic data-grid section payload (no JS surface change).
+    version: '3.9.0',
 
     // ---- Tasks ------------------------------------------------------------
     tasks: {
