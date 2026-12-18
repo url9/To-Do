@@ -3,12 +3,14 @@ import 'package:provider/provider.dart';
 import 'package:todo/l10n/app_localizations.dart';
 import 'package:todo/models/plugin.dart';
 import 'package:todo/models/plugin_card.dart';
+import 'package:todo/models/plugin_grid.dart';
 import 'package:todo/models/plugin_tab_sidebar.dart';
 import 'package:todo/models/todo.dart';
 import 'package:todo/providers/app_state.dart';
 import 'package:todo/widgets/plugin_card_body.dart';
 import 'package:todo/widgets/plugin_form_launcher.dart';
 import 'package:todo/widgets/plugin_form_sheet.dart';
+import 'package:todo/widgets/plugin_grid_section.dart';
 import 'package:todo/widgets/plugin_icons.dart';
 import 'package:todo/widgets/plugin_invoke.dart';
 import 'package:todo/widgets/section_header.dart';
@@ -263,6 +265,33 @@ class _TabContentState extends State<_TabContent> {
     );
   }
 
+  /// Runs a generic grid action. Like every other host action seam, an action
+  /// either carries an inline `openForm` or invokes its handler, whose result
+  /// may itself contain an `openForm` block. The host reads no business meaning.
+  Future<void> _runGridAction(BuildContext context, PluginCardAction action) async {
+    final pluginId = widget.record.manifest.id;
+    if (action.openForm != null) {
+      await openPluginForm(
+        context,
+        pluginId: pluginId,
+        spec: action.openForm!,
+        onSubmitted: _bump,
+      );
+      return;
+    }
+    if (action.handler.isEmpty) return;
+    final result = await context.read<AppState>().invokePlugin(
+          pluginId, action.handler, action.payload);
+    if (!context.mounted) return;
+    final opened = await maybeOpenFormFromResult(
+      context,
+      pluginId: pluginId,
+      result: result,
+      onSubmitted: _bump,
+    );
+    if (!opened) _bump();
+  }
+
   PluginGoal _goalFor(Map<String, dynamic> row, AppLocalizations l10n) {
     final id = row['id'] as String? ?? '';
     for (final goal in widget.goals) {
@@ -333,6 +362,9 @@ class _TabContentState extends State<_TabContent> {
             .map((e) => PluginCardPayload.fromJson(Map<String, dynamic>.from(e)))
             .where((p) => p.hasGenericContent)
             .toList();
+        final grid = data['grid'] is Map
+            ? PluginGridPayload.fromJson(Map<String, dynamic>.from(data['grid'] as Map))
+            : null;
 
         // Publish the plugin tab's own sidebar declaration. Host reads no
         // business meaning — it just renders rows and scrolls to anchors.
@@ -461,6 +493,17 @@ class _TabContentState extends State<_TabContent> {
                   getHandler: schedule['addHandler'] as String?,
                   saveHandler: schedule['saveHandler'] as String?,
                   basePayload: payload,
+                ),
+              ),
+            ],
+            if (grid != null && !grid.isEmpty) ...[
+              const SizedBox(height: 18),
+              KeyedSubtree(
+                key: widget.anchorFor(grid.anchor ?? 'grid'),
+                child: PluginGridSection(
+                  payload: grid,
+                  locale: l10n.localeName,
+                  onAction: (action) => _runGridAction(context, action),
                 ),
               ),
             ],
