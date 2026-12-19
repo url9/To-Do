@@ -5,6 +5,25 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.0] - 2026-12-19
+
+### Added (Bridge API 3.10.0, non-breaking)
+
+- **Bridge API 3.10.0.** No `require('todo')` method, option or field changed —
+  the namespace surface is identical. Every new field is an optional payload
+  addition; absent fields keep the prior rendering.
+
+- **Generic card calendar month layout.** A card `calendar` may set
+  `"layout": "month"` to render a month grid (weekday headers, day numbers from
+  each cell's `date`, heat tint, an outlined `today` and an `achieved`/`tracked`
+  summary) so the standalone month calendar section can retire. `layout` defaults
+  to `"strip"`, which keeps the historical heat strip byte-for-byte unchanged.
+- **Timeline today-focus header.** A `timeline` section may carry `now`, `next`,
+  `tasksDone` and `tasksOpen` to render a compact focus row; `now` is highlighted.
+  Each span may set `"deletable": false` to hide its delete button even when a
+  `deleteHandler` is present. All fields are optional; absent fields keep the
+  prior rendering.
+
 ## [0.23.0] - 2026-12-18
 
 ### Added (Bridge API 3.9.0, non-breaking)

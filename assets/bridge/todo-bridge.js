@@ -39,7 +39,10 @@
  * anchor, and a tabView payload may declare a generic per-tab sidebar. API 3.9
  * changes no JS surface either: a tabView payload may declare a generic data
  * grid (plugin-supplied columns/rows/cells, opaque tone bands and row/column/
- * cell emphasis) reusing the openForm action seam.
+ * cell emphasis) reusing the openForm action seam. API 3.10 still changes no JS
+ * surface: the generic card calendar gains a month layout and the timeline
+ * section gains a today-focus header and per-span deletable flags — all payload
+ * fields, all optional. No require('todo') method, option or field changed.
  */
 (function (global) {
   if (typeof global.__TODO_INTENTS__ === 'undefined') global.__TODO_INTENTS__ = [];
@@ -131,8 +134,10 @@
     // 3.7 runs each plugin on its own host isolate, so a synchronous loop is
     // preempted instead of freezing the app (no JS surface change); 3.8 adds
     // card mirrorToHome/anchor and a generic tabSidebar payload (no JS change);
-    // 3.9 adds a generic data-grid section payload (no JS surface change).
-    version: '3.9.0',
+    // 3.9 adds a generic data-grid section payload (no JS surface change);
+    // 3.10 adds card calendar month layout + timeline today-focus/deletable —
+    // all optional payload fields, still no JS surface change.
+    version: '3.10.0',
 
     // ---- Tasks ------------------------------------------------------------
     tasks: {

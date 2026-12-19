@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo/services/plugin_runtime.dart';
 
-/// Contract tests for the TodoBridge host API (v3.0 namespace-only).
+/// Contract tests for the TodoBridge host API (namespace-only surface).
 ///
 /// assets/bridge/protocol.json is the single source of truth for the API
 /// version and namespace/method list. todo-bridge.js + node-shim.js are the
@@ -18,7 +18,7 @@ void main() {
   final intents = (protocol['intents'] as Map).cast<String, String>();
   final namespaces = (protocol['namespaces'] as Map).cast<String, List<dynamic>>();
 
-  group('bridge protocol contract (3.0)', () {
+  group('bridge protocol contract (3.10)', () {
     test('protocol.json declares a semantic API version on the v3 line', () {
       expect(version, matches(RegExp(r'^\d+\.\d+\.\d+$')));
       expect(version.split('.').first, '3', reason: 'bridge must be on the v3 API line');
@@ -68,10 +68,10 @@ void main() {
 
     test('flat API is fully removed (no legacy aliases)', () {
       // A flat method would be defined directly on `api` as a top-level key,
-      // whereas v3 methods all live inside a namespace object (`ns: {`). The
-      // runtime-level absence is asserted in async_bridge_test.dart via Node.
+      // whereas current API methods all live inside a namespace object (`ns: {`).
+      // The runtime-level absence is asserted in async_bridge_test.dart via Node.
       expect(bridge, isNot(contains('attach(')),
-          reason: 'v3 must not use the callable-namespace compatibility shim');
+          reason: 'the API must not use the callable-namespace compatibility shim');
       expect(bridge, contains('global.TodoBridge = api;'),
           reason: 'bridge must still export the API object');
     });
