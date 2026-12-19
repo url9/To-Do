@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:todo/l10n/app_localizations.dart';
 import 'package:todo/models/plugin_card.dart';
 import 'package:todo/providers/app_state.dart';
 import 'package:todo/widgets/plugin_form_launcher.dart';
@@ -226,10 +227,29 @@ class _TrendPainter extends CustomPainter {
       old.points != points || old.color != color || old.guide != guide;
 }
 
-/// Four-level heat calendar. Thresholds come from the payload (or the host
-/// default); the host only maps a value to one of four monochrome opacities.
+/// Generic calendar block. Two presentation modes, both domain-free:
+///  - `strip` (default): a compact four-level heat strip. Thresholds come from
+///    the payload (or the host default); a value maps to one of four monochrome
+///    opacities. This is the historical behaviour and is byte-for-byte unchanged.
+///  - `month`: a month grid with day numbers, heat-tinted cells, an outlined
+///    today and an achieved/tracked summary. All data comes from the plugin.
 class _CalendarBlock extends StatelessWidget {
   const _CalendarBlock({required this.calendar});
+
+  final PluginCardCalendar calendar;
+
+  @override
+  Widget build(BuildContext context) {
+    return calendar.isMonth
+        ? _MonthCalendar(calendar: calendar)
+        : _StripCalendar(calendar: calendar);
+  }
+}
+
+/// The historical compact heat strip. Kept as its own widget so the default
+/// path stays exactly as it was before month layout existed.
+class _StripCalendar extends StatelessWidget {
+  const _StripCalendar({required this.calendar});
 
   final PluginCardCalendar calendar;
 
@@ -273,6 +293,176 @@ class _CalendarBlock extends StatelessWidget {
       2 => scheme.primary.withValues(alpha: 0.55),
       _ => scheme.primary,
     };
+  }
+}
+
+/// A month grid rendered inside a generic card. Layout mirrors the standalone
+/// calendar section (weekday headers, leading blanks, outlined today) but at
+/// card density. Day numbers come from each cell's `date`; cells without a date
+/// fill the grid in order. No business value is read from the payload.
+class _MonthCalendar extends StatelessWidget {
+  const _MonthCalendar({required this.calendar});
+
+  final PluginCardCalendar calendar;
+
+  static const _zhWeekdays = ['一', '二', '三', '四', '五', '六', '日'];
+  static const _enWeekdays = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+  static const _zhSundayFirst = ['日', '一', '二', '三', '四', '五', '六'];
+  static const _enSundayFirst = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+
+  List<String> _weekdayLabels(bool startsMonday, bool isZh) => startsMonday
+      ? (isZh ? _zhWeekdays : _enWeekdays)
+      : (isZh ? _zhSundayFirst : _enSundayFirst);
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final isZh = l10n.localeName.toLowerCase().startsWith('zh');
+    final startsMonday = context.read<AppState>().weekStartsOnMonday;
+    final labels = _weekdayLabels(startsMonday, isZh);
+
+    final monthDate = _parseMonth(calendar.month);
+    final leading = monthDate == null
+        ? 0
+        : (startsMonday
+            ? monthDate.weekday - 1
+            : monthDate.weekday % 7);
+    final cells = <PluginCardCalendarDay?>[
+      for (var i = 0; i < leading; i++) null,
+      ...calendar.days,
+    ];
+    while (cells.length % 7 != 0) {
+      cells.add(null);
+    }
+
+    final showSummary = calendar.achieved != null || calendar.tracked != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (calendar.month.isNotEmpty || showSummary)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              children: [
+                if (calendar.month.isNotEmpty)
+                  Text(calendar.month,
+                      style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w700)),
+                const Spacer(),
+                if (showSummary)
+                  Text(
+                    l10n.achievedSummary(
+                        calendar.achieved ?? 0, calendar.tracked ?? 0),
+                    style: TextStyle(
+                        fontSize: 11, color: scheme.onSurfaceVariant),
+                  ),
+              ],
+            ),
+          ),
+        Row(
+          children: [
+            for (final label in labels)
+              Expanded(
+                child: Center(
+                  child: Text(label,
+                      style: TextStyle(
+                          fontSize: 10, color: scheme.onSurfaceVariant)),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        for (var row = 0; row < cells.length / 7; row++)
+          Row(
+            children: [
+              for (var col = row * 7; col < row * 7 + 7; col++)
+                Expanded(
+                  child: _MonthCell(
+                    day: col < cells.length ? cells[col] : null,
+                    scheme: scheme,
+                    heatLevels: calendar.heatLevels,
+                  ),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  DateTime? _parseMonth(String month) {
+    final parts = month.split('-');
+    if (parts.length != 2) return null;
+    final year = int.tryParse(parts[0]);
+    final mon = int.tryParse(parts[1]);
+    if (year == null || mon == null || mon < 1 || mon > 12) return null;
+    return DateTime(year, mon, 1);
+  }
+}
+
+/// One day cell of a card month grid: optional heat tint, day number from the
+/// cell's date, an outlined today, and a dimmed future. No business meaning.
+class _MonthCell extends StatelessWidget {
+  const _MonthCell({
+    required this.day,
+    required this.scheme,
+    required this.heatLevels,
+  });
+
+  final PluginCardCalendarDay? day;
+  final ColorScheme scheme;
+  final List<num> heatLevels;
+
+  @override
+  Widget build(BuildContext context) {
+    if (day == null) return const SizedBox(height: 30);
+
+    final date = day!.date;
+    final dayNumber = int.tryParse(date.length >= 10 ? date.substring(8, 10) : '');
+    final level = _levelOf(day!.value);
+    final future = day!.future;
+    final background = future
+        ? scheme.outlineVariant.withValues(alpha: 0.2)
+        : (level == 0
+            ? Colors.transparent
+            : scheme.primary.withValues(alpha: level == 1 ? 0.18 : 0.42));
+    final outline = day!.today
+        ? Border.all(color: scheme.primary, width: 1.6)
+        : Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5));
+
+    return Center(
+      child: Container(
+        width: 28,
+        height: 28,
+        margin: const EdgeInsets.symmetric(vertical: 2),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: background,
+          shape: BoxShape.circle,
+          border: outline,
+        ),
+        child: Text(
+          dayNumber == null ? '' : '$dayNumber',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: day!.today ? FontWeight.w800 : FontWeight.w600,
+            color: future
+                ? scheme.outlineVariant
+                : (level >= 2 ? scheme.onPrimary : scheme.onSurface),
+          ),
+        ),
+      ),
+    );
+  }
+
+  int _levelOf(num value) {
+    if (value <= 0) return 0;
+    final levels = heatLevels.isEmpty ? kDefaultHeatLevels : heatLevels;
+    var level = 1;
+    for (final threshold in levels) {
+      if (value >= threshold) level++;
+    }
+    return level > 3 ? 3 : level;
   }
 }
 

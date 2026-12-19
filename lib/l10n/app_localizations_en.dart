@@ -573,6 +573,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get timelineEmpty => 'No time logged yet today';
 
   @override
+  String get timelineNow => 'Now';
+
+  @override
+  String get timelineNext => 'Next';
+
+  @override
+  String get timelineTasks => 'Tasks';
+
+  @override
   String get calendarTitle => 'Achievement calendar';
 
   @override

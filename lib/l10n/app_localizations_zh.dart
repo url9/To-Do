@@ -562,7 +562,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get timelineTitle => '今日时间线';
 
   @override
-  String get timelineEmpty => '今天还没有时间记录';
+  String get timelineEmpty => '今日还没有时间记录';
+
+  @override
+  String get timelineNow => '现在';
+
+  @override
+  String get timelineNext => '接下来';
+
+  @override
+  String get timelineTasks => '任务';
 
   @override
   String get calendarTitle => '成就日历';

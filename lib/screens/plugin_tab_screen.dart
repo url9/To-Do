@@ -563,6 +563,15 @@ class _TimelineSection extends StatelessWidget {
       .map((e) => Map<String, dynamic>.from(e))
       .toList();
 
+  /// The optional "today focus" bar is shown only when the plugin supplies at
+  /// least one of its four generic fields. All absent means no bar (zero
+  /// regression for existing timelines).
+  bool get _hasFocusBar =>
+      section['now'] is Map ||
+      section['next'] is Map ||
+      section['tasksDone'] != null ||
+      section['tasksOpen'] != null;
+
   String _categoryTitle(String? id, AppLocalizations l10n) {
     for (final category in _categories) {
       if (category['id'] == id) {
@@ -629,6 +638,7 @@ class _TimelineSection extends StatelessWidget {
       ),
       child: Column(
         children: [
+          if (_hasFocusBar) _TodayFocusBar(section: section, l10n: l10n),
           if (spans.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 10),
@@ -642,7 +652,8 @@ class _TimelineSection extends StatelessWidget {
                 child: _SpanRow(
                   span: span,
                   categoryTitle: _categoryTitle(span['category'] as String?, l10n),
-                  canDelete: section['deleteHandler'] != null,
+                  canDelete: section['deleteHandler'] != null &&
+                      span['deletable'] != false,
                   onDelete: () => _delete(context, span),
                 ),
               ),
@@ -730,6 +741,86 @@ class _SpanRow extends StatelessWidget {
                 padding: const EdgeInsets.only(left: 6),
                 child: Icon(Icons.close, size: 14, color: scheme.onSurfaceVariant),
               ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Optional "today focus" header for a timeline. A compact row carrying up to
+/// three generic pieces: `now` (highlighted), `next` and a task count. Every
+/// label/time is plugin-supplied; the host only wraps them in generic l10n
+/// labels and applies a highlight to the `now` segment. No business meaning is
+/// attached to any value.
+class _TodayFocusBar extends StatelessWidget {
+  const _TodayFocusBar({required this.section, required this.l10n});
+
+  final Map<String, dynamic> section;
+  final AppLocalizations l10n;
+
+  Map<String, dynamic>? _part(String key) {
+    final raw = section[key];
+    if (raw is! Map) return null;
+    return Map<String, dynamic>.from(raw);
+  }
+
+  String _timeRange(Map<String, dynamic> part) {
+    final start = part['startAt'] as String? ?? '';
+    final end = part['endAt'] as String? ?? '';
+    if (start.isEmpty) return '';
+    return end.isEmpty ? start : '$start–$end';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final now = _part('now');
+    final next = _part('next');
+    final tasksDone = (section['tasksDone'] as num?)?.toInt();
+    final tasksOpen = (section['tasksOpen'] as num?)?.toInt();
+    final hasTasks = tasksDone != null || tasksOpen != null;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (now != null)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: scheme.primary.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: scheme.primary.withValues(alpha: 0.5)),
+              ),
+              child: Text(
+                [
+                  l10n.timelineNow,
+                  now['title'] as String? ?? '',
+                  _timeRange(now),
+                ].where((s) => s.isNotEmpty).join(' '),
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: scheme.primary),
+              ),
+            ),
+          if (next != null)
+            Text(
+              [
+                l10n.timelineNext,
+                next['title'] as String? ?? '',
+                _timeRange(next),
+              ].where((s) => s.isNotEmpty).join(' '),
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            ),
+          if (hasTasks)
+            Text(
+              '${l10n.timelineTasks} ${tasksDone ?? 0}/${(tasksDone ?? 0) + (tasksOpen ?? 0)}',
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
             ),
         ],
       ),

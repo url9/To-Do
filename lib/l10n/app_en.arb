@@ -242,6 +242,9 @@
   "noQuickActions": "No quick actions available",
   "timelineTitle": "Today's timeline",
   "timelineEmpty": "No time logged yet today",
+  "timelineNow": "Now",
+  "timelineNext": "Next",
+  "timelineTasks": "Tasks",
   "calendarTitle": "Achievement calendar",
   "achievedSummary": "{achieved}/{tracked} days achieved",
   "@achievedSummary": {

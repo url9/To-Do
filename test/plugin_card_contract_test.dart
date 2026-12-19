@@ -89,6 +89,56 @@ void main() {
       expect(cal.levelOf(1), 2);
       expect(cal.levelOf(3), 3);
     });
+
+    test('defaults to strip layout (historical behaviour)', () {
+      final cal = PluginCardCalendar.fromJson(<String, dynamic>{
+        'days': <dynamic>[
+          <String, dynamic>{'date': '2026-12-01', 'value': 5},
+        ],
+      })!;
+      expect(cal.layout, kCalendarLayoutStrip);
+      expect(cal.isMonth, isFalse);
+    });
+
+    test('parses month layout with achieved/tracked summary', () {
+      final cal = PluginCardCalendar.fromJson(<String, dynamic>{
+        'layout': 'month',
+        'month': '2026-12',
+        'days': <dynamic>[
+          <String, dynamic>{'date': '2026-12-19', 'value': 45, 'today': true},
+        ],
+        'achieved': 8,
+        'tracked': 30,
+      })!;
+      expect(cal.layout, kCalendarLayoutMonth);
+      expect(cal.isMonth, isTrue);
+      expect(cal.month, '2026-12');
+      expect(cal.days.single.date, '2026-12-19');
+      expect(cal.days.single.today, isTrue);
+      expect(cal.achieved, 8);
+      expect(cal.tracked, 30);
+    });
+
+    test('a date-only cell (no value) is valid for month layout', () {
+      final cal = PluginCardCalendar.fromJson(<String, dynamic>{
+        'layout': 'month',
+        'days': <dynamic>[
+          <String, dynamic>{'date': '2026-12-01'},
+        ],
+      })!;
+      expect(cal.days.single.date, '2026-12-01');
+      expect(cal.days.single.value, 0);
+    });
+
+    test('a value-only cell (no date) is still valid for strip layout', () {
+      final cal = PluginCardCalendar.fromJson(<String, dynamic>{
+        'days': <dynamic>[
+          <String, dynamic>{'value': 40},
+        ],
+      })!;
+      expect(cal.days.single.date, isEmpty);
+      expect(cal.days.single.value, 40);
+    });
   });
 
   group('openForm request', () {

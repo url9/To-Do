@@ -12,6 +12,12 @@
 /// host constant instead of business-specific hardcoded numbers.
 const List<num> kDefaultHeatLevels = <num>[30, 60, 120];
 
+/// Layout identifiers for the generic calendar block. `strip` is the compact
+/// heat strip (the historical default); `month` is a full month grid. These are
+/// presentation modes only — neither carries a business meaning.
+const String kCalendarLayoutStrip = 'strip';
+const String kCalendarLayoutMonth = 'month';
+
 /// One labelled value in a card, e.g. `{ label: 'Due today', value: 12 }`.
 class PluginCardMetric {
   const PluginCardMetric({
@@ -96,9 +102,13 @@ class PluginCardChart {
 }
 
 /// One day cell of a generic heat calendar.
+///
+/// [date] is optional: in month layout it positions the cell on the grid
+/// (`YYYY-MM-DD`); in strip layout it is unused. Cells without a date still
+/// render in strip layout and fill the month grid in order when it is present.
 class PluginCardCalendarDay {
   const PluginCardCalendarDay({
-    required this.date,
+    this.date = '',
     required this.value,
     this.today = false,
     this.future = false,
@@ -112,19 +122,23 @@ class PluginCardCalendarDay {
   static PluginCardCalendarDay? fromJson(dynamic raw) {
     if (raw is! Map) return null;
     final map = Map<String, dynamic>.from(raw);
-    final date = map['date'] as String?;
-    if (date == null || date.isEmpty) return null;
+    final date = map['date'] as String? ?? '';
+    final hasValue = map['value'] is num;
+    // A cell is useful if it has a date (month layout) or a value (strip
+    // layout). Requiring at least one keeps old value-only cells valid.
+    if (date.isEmpty && !hasValue) return null;
     return PluginCardCalendarDay(
       date: date,
-      value: map['value'] is num ? map['value'] as num : 0,
+      value: hasValue ? map['value'] as num : 0,
       today: map['today'] as bool? ?? false,
       future: map['future'] as bool? ?? false,
     );
   }
 }
 
-/// A generic heat calendar. Heat levels are configurable per card and fall
-/// back to [kDefaultHeatLevels] when absent.
+/// A generic calendar. [layout] selects the presentation: [kCalendarLayoutStrip]
+/// (default, compact heat strip) or [kCalendarLayoutMonth] (month grid with day
+/// numbers). Heat levels are configurable and fall back to [kDefaultHeatLevels].
 class PluginCardCalendar {
   const PluginCardCalendar({
     required this.days,
@@ -132,6 +146,7 @@ class PluginCardCalendar {
     this.month = '',
     this.achieved,
     this.tracked,
+    this.layout = kCalendarLayoutStrip,
   });
 
   final List<PluginCardCalendarDay> days;
@@ -139,6 +154,9 @@ class PluginCardCalendar {
   final String month;
   final int? achieved;
   final int? tracked;
+  final String layout;
+
+  bool get isMonth => layout == kCalendarLayoutMonth;
 
   /// Maps a day value onto one of four levels (0 = empty, 3 = hottest).
   int levelOf(num value) {
@@ -168,6 +186,7 @@ class PluginCardCalendar {
       month: map['month'] as String? ?? '',
       achieved: (map['achieved'] as num?)?.toInt(),
       tracked: (map['tracked'] as num?)?.toInt(),
+      layout: map['layout'] as String? ?? kCalendarLayoutStrip,
     );
   }
 }

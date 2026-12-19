@@ -217,7 +217,10 @@
   },
   "noQuickActions": "暂无快捷操作",
   "timelineTitle": "今日时间线",
-  "timelineEmpty": "今天还没有时间记录",
+  "timelineEmpty": "今日还没有时间记录",
+  "timelineNow": "现在",
+  "timelineNext": "接下来",
+  "timelineTasks": "任务",
   "calendarTitle": "成就日历",
   "achievedSummary": "达成 {achieved}/{tracked} 天",
   "@achievedSummary": {

@@ -1178,6 +1178,24 @@ abstract class AppLocalizations {
   /// **'No time logged yet today'**
   String get timelineEmpty;
 
+  /// No description provided for @timelineNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Now'**
+  String get timelineNow;
+
+  /// No description provided for @timelineNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Next'**
+  String get timelineNext;
+
+  /// No description provided for @timelineTasks.
+  ///
+  /// In en, this message translates to:
+  /// **'Tasks'**
+  String get timelineTasks;
+
   /// No description provided for @calendarTitle.
   ///
   /// In en, this message translates to:
