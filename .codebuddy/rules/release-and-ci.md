@@ -36,10 +36,30 @@ Formatting rules (no exceptions):
 - Do not mention the API version elsewhere in the subject; keep it solely in
   the suffix so `git log` scans consistently.
 
-The app version and the Bridge API version are independent semantic tracks:
-the app stays at `v0.x.x` while the API may bump its major/minor. Bump the API
-version for any additive or breaking change to `protocol.json` / `todo-bridge.js`;
-otherwise leave it alone and omit it from the suffix.
+The app version and the Bridge API version are independent semantic tracks.
+
+**The Bridge API version follows SemVer strictly and is NEVER updated just
+because a release happens.** Decide the API bump solely from what actually
+changed in the public Bridge API contract — the `require('todo')` surface in
+`protocol.json` / `todo-bridge.js` and the documented payload contract:
+
+- **Breaking / incompatible change** → bump **major** (and use `<type>!:`).
+- **Additive, backward-compatible change** (a new optional field, method or
+  capability that old plugins can ignore) → bump **minor**. This is the common
+  case for new payload fields; it is NOT a major bump.
+- **Backward-compatible fix** → bump **patch**.
+- **No change to the public API contract** (app-only UI, internal refactor,
+  docs, tests) → **do not touch the API version at all**, and omit it from the
+  suffix. A new optional payload field IS a contract change and takes the minor
+  bump above — do not reclassify it as "no change" to avoid the bump.
+
+A release with no API change is normal and expected. **Never invent a reason
+to bump the API version, and never pick a major bump unless something is
+genuinely incompatible.** In particular, do not relieve a "feels like a big
+change" urge by advancing the major version — "restructuring" or rendering
+changes that leave the namespace/method/option/field surface intact are
+additive, so at most a minor bump. If the API version does not change, the bump
+commit suffix is `(vA.B.C)` only.
 
 ## Breaking-change marker
 

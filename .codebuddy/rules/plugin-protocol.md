@@ -59,8 +59,10 @@ domain-specific category in the core app.
 ## Host API surface (`require('todo')`)
 
 Keep the bridge and `AppState.applyIntent` in sync. The bridge version follows
-its own semantic-version track (currently `2.0.0`), independent of the app
-version; breaking API changes bump its major. Read methods: `version`,
+its own semantic-version track, independent of the app version, and is updated
+**only** when the public API contract actually changes: breaking → major,
+additive → minor, compatible fix → patch, no API change → leave it untouched.
+Never bump it reflexively just because the app is released. Read methods: `version`,
 `unassignedListId()`, `inboxListId()`, `allTasks()`, `task(id)`, `allLists()`,
 `list(id)`, `smart(key)`, `myDay()`, `important()`, `planned()`, `tasks()`,
 `tasksInList(id)`, `settings()`, `stats()`, `sessions()`, `plugins()`,

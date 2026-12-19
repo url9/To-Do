@@ -36,6 +36,15 @@ the root instruction loaded into every session. Scoped rules live in
     API number is major.minor with no `v`; the app version is three-part with
     `v`. Standardized from `v0.9.0` (API 2.3) — do not rewrite earlier
     commits. See `rules/release-and-ci.md`.
+11a. **API version follows SemVer strictly — never bump reflexively.** The
+    Bridge API version is NOT updated just because a release happens. Only a
+    change to the public API contract (`require('todo')` surface plus the
+    documented payload contract) bumps it: breaking → major, additive → minor,
+    compatible fix → patch, **no API change → do not touch it at all**. New
+    optional payload fields are additive (minor at most), never major. Never
+    invent a reason to bump, and never advance the major version to signal a
+    "restructuring" when the namespace/method/option/field surface is intact.
+    See `rules/release-and-ci.md`.
 12. **Breaking-change marker.** A commit that breaks the public Bridge API
     (major API bump) uses `<type>!:` (e.g. `feat!:`), in addition to the version
     suffix. Applies from Bridge API 3.0.0 (`v0.12.0`) onward; do not rewrite
