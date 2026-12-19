@@ -158,7 +158,14 @@ Standard npm fields plus a `todoPlugin` section:
   the host shows a "log a time span" form (category chips from
   `timeline.categories`, start/end time pickers, optional note) that invokes
   the handler with `{ category, startAt, endAt, note }`; `deleteHandler`
-  receives `{ id }`. `calendar.days` is one entry per day of the month the
+  receives `{ id }`. An optional **today-focus header** appears when any of
+  `now`, `next`, `tasksDone` or `tasksOpen` is present: `now` (a highlighted
+  `{ title, startAt, endAt }` block) and `next` (same shape) render with
+  generic host labels, and `tasksDone`/`tasksOpen` render a `done/total` count.
+  Each span may set `"deletable": false` to hide its delete button even when
+  `deleteHandler` is set (for read-only rows); it defaults to `true`. All four
+  header fields and `deletable` are optional — when absent the timeline renders
+  exactly as before. `calendar.days` is one entry per day of the month the
   payload requested (`achieved` decides the fill, `future` dims the cell);
   the host renders the month grid with weekday headers honouring the user's
   week-start preference plus an `achievedSummary` line.
@@ -188,6 +195,7 @@ the plugin, using only generic primitives.
   "progress": { "value": 12, "total": 300, "label": "optional caption" },
   "chart": { "points": [1, 3, 2, 7], "labels": [], "label": "optional caption" },
   "calendar": {
+    "layout": "month",
     "month": "2026-12",
     "days": [ { "date": "2026-12-04", "value": 214, "today": true, "future": false } ],
     "heatLevels": [30, 60, 120],
@@ -208,9 +216,14 @@ the plugin, using only generic primitives.
 - `metrics` are labelled values; `icon` is optional.
 - `progress` renders a monochrome ring; `value`/`total` are plugin numbers.
 - `chart` draws a single-colour polyline over unitless `points`.
-- `calendar.days` feeds a four-level heat grid. `heatLevels` (three ascending
-  thresholds) is optional and defaults to `[30, 60, 120]` on the host; a
-  day's `value` maps to one of four opacities. `future` dims a cell.
+- `calendar.layout` selects the presentation: `"strip"` (default) draws a
+  compact four-level heat strip; `"month"` draws a month grid with weekday
+  headers, day numbers from each cell's `date`, heat tint, an outlined `today`
+  and an `achieved`/`tracked` summary line. Both are domain-free and share the
+  same payload. `heatLevels` (three ascending thresholds) is optional and
+  defaults to `[30, 60, 120]`; a day's `value` maps to one of four bands and
+  `future` dims a cell. In month layout, cells without a `date` fill the grid in
+  order. Omitting `layout` keeps the historical strip exactly as before.
 - `actions` are buttons. Each either carries an inline `openForm` or invokes
   `handler` with `payload`; a handler result may itself contain an `openForm`
   block (next section).
@@ -371,7 +384,7 @@ synchronous and crash-safe: a plugin never calls Dart directly. It reads a
 snapshot and records **intents** that the host validates and applies after the
 handler returns. A throwing or malformed plugin cannot corrupt host state.
 
-## Host API — `require('todo')` (v3.9)
+## Host API — `require('todo')` (v3.10)
 
 `require('todo')` always returns the bridge object (in a plain script it is an
 empty stub; the host injects the real bridge before every handler call).
@@ -405,8 +418,11 @@ returns; each returns `{ op, ok: true }`.
 | `capabilities` | `get`, `has` (API 3.5; what works on this platform) |
 | `notify` | `show`, `clear` (API 3.4; gated by the Notifications switch in API 3.5) |
 
-The top-level `version` string is the host API version (`3.9.0`), on its own
-semantic-version track independent of the app version.
+The top-level `version` string is the host API version (`3.10.0`), on its own
+semantic-version track independent of the app version. 3.10 adds optional
+payload fields (card calendar month layout, timeline today-focus header and
+per-span `deletable`); the `require('todo')` namespace surface itself is
+unchanged and no method, option or field changed.
 
 ### Tasks & lists (namespace `tasks` / `lists`)
 
