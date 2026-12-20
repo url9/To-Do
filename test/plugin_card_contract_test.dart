@@ -64,6 +64,101 @@ void main() {
     });
   });
 
+  group('badges block', () {
+    test('parses groups, state, progress and optional title', () {
+      final payload = PluginCardPayload.fromJson(<String, dynamic>{
+        'badges': <String, dynamic>{
+          'title': '我的勋章',
+          'unlockedCount': 1,
+          'groups': <dynamic>[
+            <String, dynamic>{
+              'title': '连续挑战',
+              'badges': <dynamic>[
+                <String, dynamic>{
+                  'id': 'streak-7',
+                  'title': '连续 7 天',
+                  'desc': '连续打卡 7 天可得',
+                  'image': 'badges/streak-7.png',
+                  'icon': 'local_fire_department',
+                  'unlocked': true,
+                  'unlockedAt': '2026-12-19',
+                  'progress': <String, dynamic>{
+                    'value': 7,
+                    'total': 7,
+                    'label': '已达成',
+                  },
+                },
+                <String, dynamic>{
+                  'id': 'streak-21',
+                  'title': '连续 21 天',
+                  'unlocked': false,
+                  'progress': <String, dynamic>{
+                    'value': 8,
+                    'total': 21,
+                    'label': '再 13 天可得',
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      });
+      expect(payload.hasGenericContent, isTrue);
+      final badges = payload.badges!;
+      expect(badges.title, '我的勋章');
+      expect(badges.unlockedCount, 1);
+      expect(badges.groups.single.title, '连续挑战');
+      final first = badges.groups.single.badges[0];
+      expect(first.image, 'badges/streak-7.png');
+      expect(first.unlocked, isTrue);
+      expect(first.unlockedAt, '2026-12-19');
+      expect(first.progress!.label, '已达成');
+      final second = badges.groups.single.badges[1];
+      expect(second.unlocked, isFalse);
+      expect(second.image, isEmpty);
+      expect(second.progress!.label, '再 13 天可得');
+    });
+
+    test('all fields optional: absent title/count/progress stay safe', () {
+      final badges = PluginCardBadges.fromJson(<String, dynamic>{
+        'groups': <dynamic>[
+          <String, dynamic>{
+            'badges': <dynamic>[
+              <String, dynamic>{'id': 'b1'},
+            ],
+          },
+        ],
+      })!;
+      expect(badges.title, isNull);
+      expect(badges.unlockedCount, 0);
+      final badge = badges.groups.single.badges.single;
+      expect(badge.title, isEmpty);
+      expect(badge.icon, isEmpty);
+      expect(badge.unlocked, isFalse);
+      expect(badge.unlockedAt, isNull);
+      expect(badge.progress, isNull);
+    });
+
+    test('malformed entries are skipped without throwing', () {
+      final badges = PluginCardBadges.fromJson(<String, dynamic>{
+        'groups': <dynamic>[
+          'not a map',
+          <String, dynamic>{
+            'badges': <dynamic>[
+              'not a map',
+              <String, dynamic>{}, // no id -> skipped
+              <String, dynamic>{'id': 'ok'},
+            ],
+          },
+        ],
+      })!;
+      expect(badges.groups.length, 1);
+      expect(badges.groups.single.badges.length, 1);
+      expect(badges.groups.single.badges.single.id, 'ok');
+      expect(PluginCardBadges.fromJson('bad'), isNull);
+    });
+  });
+
   group('heat calendar', () {
     test('uses host default levels when none supplied', () {
       final cal = PluginCardCalendar.fromJson(<String, dynamic>{

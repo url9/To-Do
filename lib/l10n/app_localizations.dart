@@ -1651,6 +1651,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open section menu'**
   String get tabSidebarOpen;
+
+  /// Default header for a generic card badges block; a plugin may override it in its payload
+  ///
+  /// In en, this message translates to:
+  /// **'My badges'**
+  String get badgesTitle;
+
+  /// No description provided for @badgesCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlocked {count}'**
+  String badgesCount(int count);
 }
 
 class _AppLocalizationsDelegate

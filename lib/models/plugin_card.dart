@@ -191,6 +191,128 @@ class PluginCardCalendar {
   }
 }
 
+/// Progress of one badge toward being unlocked. All fields are optional so a
+/// plugin may omit the whole block; the host only draws value/total and the
+/// plugin-supplied [label] and never interprets the metric.
+class PluginCardBadgeProgress {
+  const PluginCardBadgeProgress({
+    this.value,
+    this.total,
+    this.label = '',
+  });
+
+  final num? value;
+  final num? total;
+  final String label;
+
+  static PluginCardBadgeProgress? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final map = Map<String, dynamic>.from(raw);
+    return PluginCardBadgeProgress(
+      value: map['value'] is num ? map['value'] as num : null,
+      total: map['total'] is num ? map['total'] as num : null,
+      label: map['label'] as String? ?? '',
+    );
+  }
+}
+
+/// One badge tile. The host attaches no meaning to the id or title: it simply
+/// shows [image] (or [icon] as a fallback) and a small caption. [unlocked] and
+/// [unlockedAt] are opaque display state supplied by the plugin.
+class PluginCardBadge {
+  const PluginCardBadge({
+    required this.id,
+    this.title = '',
+    this.desc = '',
+    this.image = '',
+    this.icon = '',
+    this.unlocked = false,
+    this.unlockedAt,
+    this.progress,
+  });
+
+  final String id;
+  final String title;
+  final String desc;
+  final String image;
+  final String icon;
+  final bool unlocked;
+  final String? unlockedAt;
+  final PluginCardBadgeProgress? progress;
+
+  static PluginCardBadge? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final map = Map<String, dynamic>.from(raw);
+    final id = map['id'] as String?;
+    if (id == null || id.isEmpty) return null;
+    return PluginCardBadge(
+      id: id,
+      title: map['title'] as String? ?? '',
+      desc: map['desc'] as String? ?? '',
+      image: map['image'] as String? ?? '',
+      icon: map['icon'] as String? ?? '',
+      unlocked: map['unlocked'] as bool? ?? false,
+      unlockedAt: map['unlockedAt'] as String?,
+      progress: PluginCardBadgeProgress.fromJson(map['progress']),
+    );
+  }
+}
+
+/// A named group of badges. [title] and grouping are entirely plugin-owned.
+class PluginCardBadgeGroup {
+  const PluginCardBadgeGroup({
+    this.title = '',
+    this.badges = const <PluginCardBadge>[],
+  });
+
+  final String title;
+  final List<PluginCardBadge> badges;
+
+  static PluginCardBadgeGroup? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final map = Map<String, dynamic>.from(raw);
+    final badges = (map['badges'] as List? ?? const <dynamic>[])
+        .map(PluginCardBadge.fromJson)
+        .whereType<PluginCardBadge>()
+        .toList();
+    return PluginCardBadgeGroup(
+      title: map['title'] as String? ?? '',
+      badges: badges,
+    );
+  }
+}
+
+/// A generic badge/gallery block: a count plus grouped tiles. The host knows
+/// nothing about what a badge means — the plugin supplies every label, image
+/// and state. Absent from the payload, this block is not rendered at all.
+class PluginCardBadges {
+  const PluginCardBadges({
+    this.title,
+    this.unlockedCount = 0,
+    this.groups = const <PluginCardBadgeGroup>[],
+  });
+
+  /// Optional header, e.g. "我的勋章". When null the host uses its own l10n
+  /// default; a plugin may override it to any string.
+  final String? title;
+  final int unlockedCount;
+  final List<PluginCardBadgeGroup> groups;
+
+  static PluginCardBadges? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final map = Map<String, dynamic>.from(raw);
+    final groups = (map['groups'] as List? ?? const <dynamic>[])
+        .map(PluginCardBadgeGroup.fromJson)
+        .whereType<PluginCardBadgeGroup>()
+        .toList();
+    return PluginCardBadges(
+      title: map['title'] as String?,
+      unlockedCount: (map['unlockedCount'] as num?)?.toInt() ?? 0,
+      groups: groups,
+    );
+  }
+}
+
 /// A declarative form request. The host invokes [getHandler] to obtain the
 /// form definition, shows the generic form sheet, then invokes [saveHandler]
 /// with the collected values. The host never interprets the field semantics.
@@ -287,6 +409,7 @@ class PluginCardPayload {
     this.progress,
     this.chart,
     this.calendar,
+    this.badges,
     this.actions = const <PluginCardAction>[],
     this.openForm,
   });
@@ -302,6 +425,7 @@ class PluginCardPayload {
   final PluginCardProgress? progress;
   final PluginCardChart? chart;
   final PluginCardCalendar? calendar;
+  final PluginCardBadges? badges;
   final List<PluginCardAction> actions;
   final PluginOpenForm? openForm;
 
@@ -312,6 +436,7 @@ class PluginCardPayload {
       progress == null &&
       chart == null &&
       calendar == null &&
+      badges == null &&
       actions.isEmpty &&
       openForm == null;
 
@@ -332,6 +457,7 @@ class PluginCardPayload {
       progress: PluginCardProgress.fromJson(json['progress']),
       chart: PluginCardChart.fromJson(json['chart']),
       calendar: PluginCardCalendar.fromJson(json['calendar']),
+      badges: PluginCardBadges.fromJson(json['badges']),
       actions: actions,
       openForm: PluginOpenForm.fromJson(json['openForm']),
     );
@@ -343,6 +469,7 @@ class PluginCardPayload {
       progress != null ||
       chart != null ||
       calendar != null ||
+      badges != null ||
       metrics.isNotEmpty ||
       actions.isNotEmpty ||
       openForm != null;

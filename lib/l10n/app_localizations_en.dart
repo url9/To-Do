@@ -825,4 +825,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tabSidebarOpen => 'Open section menu';
+
+  @override
+  String get badgesTitle => 'My badges';
+
+  @override
+  String badgesCount(int count) {
+    return 'Unlocked $count';
+  }
 }

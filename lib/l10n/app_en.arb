@@ -381,5 +381,17 @@
   "tabSidebarOpen": "Open section menu",
   "@tabSidebarOpen": {
     "description": "Tooltip for the button that opens a plugin tab's own section sidebar"
+  },
+  "badgesTitle": "My badges",
+  "@badgesTitle": {
+    "description": "Default header for a generic card badges block; a plugin may override it in its payload"
+  },
+  "badgesCount": "Unlocked {count}",
+  "@badgesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   }
 }

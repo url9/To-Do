@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -38,6 +39,9 @@ class PluginCardBody extends StatelessWidget {
     }
     if (payload.calendar != null) {
       sections.add(_CalendarBlock(calendar: payload.calendar!));
+    }
+    if (payload.badges != null) {
+      sections.add(_BadgesBlock(pluginId: pluginId, badges: payload.badges!));
     }
     if (payload.actions.isNotEmpty) {
       sections.add(_ActionsBlock(
@@ -464,6 +468,190 @@ class _MonthCell extends StatelessWidget {
     }
     return level > 3 ? 3 : level;
   }
+}
+
+/// Grayscale matrix applied to a locked badge image. A single image asset is
+/// enough: locked state is a host-side visual treatment, not a second file.
+const List<double> kBadgeLockedGrayMatrix = <double>[
+  0.2126, 0.7152, 0.0722, 0, 0,
+  0.2126, 0.7152, 0.0722, 0, 0,
+  0.2126, 0.7152, 0.0722, 0, 0,
+  0, 0, 0, 1, 0,
+];
+
+/// A generic badges/gallery block: an optional header, a horizontal strip of
+/// unlocked tiles, and a grouped wall of all tiles. The host renders only the
+/// structure; every label, image, state and progress text comes from the
+/// plugin payload. The header falls back to a host l10n default when the plugin
+/// omits [PluginCardBadges.title].
+class _BadgesBlock extends StatelessWidget {
+  const _BadgesBlock({required this.pluginId, required this.badges});
+
+  final String pluginId;
+  final PluginCardBadges badges;
+
+  List<PluginCardBadge> get _unlocked => badges.groups
+      .expand((group) => group.badges)
+      .where((badge) => badge.unlocked)
+      .toList();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final header = badges.title ?? l10n.badgesTitle;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Text('🏅 $header',
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+            const Spacer(),
+            Text(l10n.badgesCount(badges.unlockedCount),
+                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+          ],
+        ),
+        if (_unlocked.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 64,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: _unlocked.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 10),
+              itemBuilder: (context, index) =>
+                  _BadgeImage(pluginId: pluginId, badge: _unlocked[index], size: 56),
+            ),
+          ),
+        ],
+        for (final group in badges.groups) ...[
+          const SizedBox(height: 14),
+          if (group.title.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(group.title,
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+            ),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              for (final badge in group.badges)
+                _BadgeTile(pluginId: pluginId, badge: badge),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// One 74px badge cell: a 48px image above the plugin-supplied title and a
+/// small caption (unlocked date, or the plugin-supplied progress label).
+class _BadgeTile extends StatelessWidget {
+  const _BadgeTile({required this.pluginId, required this.badge});
+
+  final String pluginId;
+  final PluginCardBadge badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final caption = badge.unlocked
+        ? (badge.unlockedAt ?? '')
+        : (badge.progress?.label ?? '');
+    return SizedBox(
+      width: 74,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _BadgeImage(pluginId: pluginId, badge: badge, size: 48),
+          const SizedBox(height: 4),
+          Text(badge.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+          if (caption.isNotEmpty)
+            Text(caption,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 9, color: scheme.onSurfaceVariant)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Loads a badge image from the host asset store. Missing, malformed or
+/// corrupt bytes degrade to a circular icon tile instead of crashing. Locked
+/// badges reuse the same asset with a grayscale + opacity treatment.
+class _BadgeImage extends StatelessWidget {
+  const _BadgeImage({
+    required this.pluginId,
+    required this.badge,
+    required this.size,
+  });
+
+  final String pluginId;
+  final PluginCardBadge badge;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    Widget image = badge.image.isEmpty
+        ? _badgeIcon(scheme)
+        : FutureBuilder<Uint8List?>(
+            future: context
+                .read<AppState>()
+                .pluginManager
+                .resolveAssetBytes(pluginId, badge.image),
+            builder: (context, snapshot) {
+              final bytes = snapshot.data;
+              if (snapshot.connectionState != ConnectionState.done ||
+                  bytes == null ||
+                  bytes.isEmpty) {
+                return _badgeIcon(scheme);
+              }
+              return Image.memory(
+                bytes,
+                width: size,
+                height: size,
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => _badgeIcon(scheme),
+              );
+            },
+          );
+
+    if (!badge.unlocked) {
+      image = Opacity(
+        opacity: 0.45,
+        child: ColorFiltered(
+          colorFilter: const ColorFilter.matrix(kBadgeLockedGrayMatrix),
+          child: image,
+        ),
+      );
+    }
+    return ClipOval(child: image);
+  }
+
+  Widget _badgeIcon(ColorScheme scheme) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: scheme.secondaryContainer,
+          shape: BoxShape.circle,
+        ),
+        child: Icon(
+          pluginIcon(badge.icon),
+          size: size * 0.55,
+          color: scheme.onSecondaryContainer,
+        ),
+      );
 }
 
 /// Generic action buttons. Each action either carries an inline form request

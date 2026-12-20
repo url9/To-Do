@@ -814,4 +814,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get tabSidebarOpen => '打开分区菜单';
+
+  @override
+  String get badgesTitle => '我的勋章';
+
+  @override
+  String badgesCount(int count) {
+    return '已解锁 $count';
+  }
 }

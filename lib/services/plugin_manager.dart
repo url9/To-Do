@@ -17,6 +17,80 @@ class PluginManager {
   static const _indexKey = 'todo_plugin_ids';
   static const _prefix = 'todo_plugin_';
 
+  /// SharedPreferences key namespace for binary assets bundled in a plugin
+  /// archive (images, fonts, ...). Bytes never enter the plugin `files` map or
+  /// the JS heap: the host keeps the base64 here and hands widgets decoded
+  /// bytes, so this stays consistent with the prefs-only, no-filesystem
+  /// philosophy of [PluginManager]. Key shape:
+  /// `todo_plugin_asset_<pluginId>_<relative path with '/' -> '_'>`.
+  static const _assetPrefix = '${_prefix}asset_';
+
+  /// Upper bound for one asset pref entry. A corrupt or hostile archive cannot
+  /// blow up the preferences file; plugin authors keep images well below this.
+  static const kMaxAssetBytes = 2 * 1024 * 1024;
+
+  /// Marker written into the plugin's `files` map for an asset entry. It keeps
+  /// the normal persistence/integrity path intact without duplicating base64
+  /// into the plugin record JSON.
+  static const assetMarker = '@asset';
+
+  String _assetKey(String pluginId, String relative) =>
+      '$_assetPrefix${pluginId}_${relative.replaceAll('/', '_')}';
+
+  /// Whether [relative] names a binary resource shipped under `assets/` that
+  /// should be extracted into a dedicated pref instead of the `files` map.
+  bool _isAsset(String relative) =>
+      relative.startsWith('assets/') && !_isText(relative);
+
+  /// True when [path] is a safe relative asset path: slash-separated segments,
+  /// each matching `[A-Za-z0-9._-]+`, no empty segment, no `.`/`..`, no leading
+  /// slash and no backslash. This is the host-side guard for [resolveAssetBytes].
+  static bool isSafeAssetPath(String path) {
+    if (path.isEmpty || path.startsWith('/') || path.contains('\\')) return false;
+    final segments = path.split('/');
+    if (segments.isEmpty) return false;
+    for (final segment in segments) {
+      if (segment.isEmpty || segment == '.' || segment == '..') return false;
+      if (!RegExp(r'^[A-Za-z0-9._-]+$').hasMatch(segment)) return false;
+    }
+    return true;
+  }
+
+  /// Resolves a plugin-supplied asset path to decoded bytes for host widgets.
+  ///
+  /// [path] is relative to the archive's `assets/` folder (e.g.
+  /// `badges/streak-7.png`), which is exactly what a payload's `image` field
+  /// carries. Returns null on a missing, malformed or corrupt entry so the
+  /// caller can degrade to an icon instead of crashing. Only the host ever
+  /// reads these bytes; plugins receive neither the path nor the bytes.
+  Future<Uint8List?> resolveAssetBytes(String pluginId, String path) async {
+    if (!isSafeAssetPath(path)) return null;
+    final prefs = await _prefs;
+    final raw = prefs.getString(_assetKey(pluginId, 'assets/$path'));
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return base64Decode(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Deletes the asset prefs referenced by [files]'s [assetMarker] entries.
+  /// Driven by the archive's own manifest rather than a key-prefix scan, so a
+  /// plugin whose id is a prefix of another can never have its assets removed
+  /// by mistake. Used on uninstall and before a reinstall.
+  Future<void> _clearAssets(
+    SharedPreferences prefs,
+    String pluginId,
+    Map<String, String> files,
+  ) async {
+    for (final entry in files.entries) {
+      if (entry.value == assetMarker) {
+        await prefs.remove(_assetKey(pluginId, entry.key));
+      }
+    }
+  }
+
   /// Folders under `assets/plugins/` that ship with the app. Each is a normal,
   /// self-contained plugin (package.json + JS) — only the loader differs, so
   /// built-ins exercise the exact same manifest/runtime path as installed ones.
@@ -84,10 +158,12 @@ class PluginManager {
 
   Future<void> remove(PluginRecord record) async {
     final prefs = await _prefs;
+    final id = record.manifest.id;
     final ids = prefs.getStringList(_indexKey) ?? <String>[];
-    ids.remove(record.manifest.id);
+    ids.remove(id);
     await prefs.setStringList(_indexKey, ids);
-    await prefs.remove('$_prefix${record.manifest.id}');
+    await prefs.remove('$_prefix$id');
+    await _clearAssets(prefs, id, record.files);
   }
 
   /// Installs a loose JavaScript file as a minimal plugin package.
@@ -113,6 +189,9 @@ class PluginManager {
     final lower = filePath.toLowerCase();
     final isTarball = lower.endsWith('.tgz') || lower.endsWith('.tar.gz');
     final files = <String, String>{};
+    // addEntry is a synchronous closure, so asset bytes are collected here and
+    // written to prefs in one batch after the archive is fully parsed.
+    final assetWrites = <String, String>{};
     String? manifestRaw;
 
     void addEntry(String rawName, List<int> content) {
@@ -122,6 +201,14 @@ class PluginManager {
       if (relative.isEmpty) return;
       if (relative == 'package.json') {
         manifestRaw = utf8.decode(content, allowMalformed: true);
+      }
+      if (_isAsset(relative)) {
+        // Skip oversized entries rather than letting one file bloat prefs.
+        if (content.length <= kMaxAssetBytes) {
+          assetWrites[relative] = base64Encode(content);
+          files[relative] = assetMarker;
+        }
+        return;
       }
       if (_isText(relative)) {
         files[relative] = utf8.decode(content, allowMalformed: true);
@@ -143,6 +230,25 @@ class PluginManager {
     final manifest = PluginManifest.fromJson(
       Map<String, dynamic>.from(jsonDecode(manifestRaw!) as Map),
     );
+    final prefs = await _prefs;
+    // Reinstall of the same id: drop the previous archive's assets so updated
+    // or removed images cannot linger under a stale key. Recover the old files
+    // map from the stored record to learn which keys were materialised.
+    final previousRaw = prefs.getString('$_prefix${manifest.id}');
+    if (previousRaw != null && previousRaw.isNotEmpty) {
+      try {
+        final previousFiles = Map<String, dynamic>.from(
+          (jsonDecode(previousRaw) as Map)['files'] as Map? ?? const <String, dynamic>{},
+        ).map((key, value) => MapEntry(key, value as String? ?? ''));
+        await _clearAssets(prefs, manifest.id, previousFiles);
+      } catch (_) {
+        // A malformed previous record has no recoverable assets; the new
+        // archive simply writes a fresh set.
+      }
+    }
+    for (final entry in assetWrites.entries) {
+      await prefs.setString(_assetKey(manifest.id, entry.key), entry.value);
+    }
     final record = PluginRecord(manifest: manifest, source: 'installed', path: '', files: files);
     await _save(record, files);
     return record;
