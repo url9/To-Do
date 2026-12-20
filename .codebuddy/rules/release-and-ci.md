@@ -101,15 +101,19 @@ tagged and published. The order is fixed:
 5. `git tag vX.Y.Z` — tag the final release commit (HEAD after the docs commit).
 6. GitHub release with title `vX.Y.Z` and `To-Do-vX.Y.Z.apk` attached.
 
-Three actions are distinct and must not be conflated:
+The workflow has two gates, not three:
 
-- **Commit** = a local git commit only; nothing is published.
-- **Push** = send local commits to the remote; no tag, no release.
-- **Release** = the full set: feature/fix + bump + docs commits, push, tag and
-  the GitHub release with its APK artifact.
+- **Commit + push (steps 1–4)** are performed together automatically once the
+  work is implemented and verified (`flutter analyze` / `test` / `build apk`).
+  Do **not** ask the user for permission to commit or push — just do it.
+- **Release (steps 5–6)** — tagging and publishing the GitHub release with its
+  APK — always requires an explicit user confirmation first. Even if a bump
+  commit is already written and pushed, do **not** tag or publish until the
+  user says so. An explicit "release" / "publish" / "提交推送发版" request is
+  itself that confirmation, so execute the entire sequence in that case.
 
-When asked to "commit", do only step 1–3 locally. When asked to "push", do only
-step 4. When asked to "release" / "publish", do the entire sequence.
+When the user only says "commit and push", do steps 1–4 and stop before the
+release gate; report that the release is pending confirmation.
 
 ## Manual release
 

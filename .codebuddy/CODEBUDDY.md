@@ -60,12 +60,15 @@ the root instruction loaded into every session. Scoped rules live in
 15. **Do not hardcode — reserve extension points.** Use named host constants
     and per-card overrides with defaults; keep new fields optional and
     backward compatible. See `rules/generality-and-permissions.md`.
-16. **Release order and the three distinct actions.** A release runs in this
-    order: feature/fix commits (no suffix) → bump commit (the only version
-    change + only suffix) → docs commit if any (no suffix) → `git push` →
-    `git tag vX.Y.Z` → GitHub release with APK. **Commit** (local only),
-    **push** (remote only) and **release** (the full set) are three separate
-    requests — do only what was asked. See `rules/release-and-ci.md`.
+16. **Release order; commit+push automatic, release asks first.** A release
+    runs in this order: feature/fix commits (no suffix) → bump commit (the only
+    version change + only suffix) → docs commit if any (no suffix) → `git push`
+    → `git tag vX.Y.Z` → GitHub release with APK. Once work is implemented and
+    verified (analyze/test/build), **commit + push are done directly without
+    asking**. **Release** (tag + GitHub release with APK) is a separate gate:
+    ask the user for confirmation before doing it, even when a bump commit is
+    already in place. An explicit "release/publish" request is itself the
+    confirmation. See `rules/release-and-ci.md`.
 17. **Render ownership + tab-only UI extensions.** Generic cards render in the
     plugin tab by default; a card opts into the home screen with
     `mirrorToHome: true` (homeCards are home-only by definition). Tab-local UI

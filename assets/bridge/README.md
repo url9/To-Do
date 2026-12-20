@@ -202,6 +202,18 @@ the plugin, using only generic primitives.
     "achieved": 3,
     "tracked": 4
   },
+  "badges": {
+    "title": "optional header (defaults to host l10n)",
+    "unlockedCount": 2,
+    "groups": [
+      { "title": "optional group label", "badges": [
+        { "id": "s7", "title": "Seven days", "desc": "optional caption",
+          "image": "badges/s7.png", "icon": "bolt",
+          "unlocked": true, "unlockedAt": "2026-12-19",
+          "progress": { "value": 7, "total": 7, "label": "Done" } }
+      ] }
+    ]
+  },
   "actions": [
     { "id": "start", "label": "Start", "icon": "bolt", "handler": "getForm",
       "payload": { "kind": "example" } }
@@ -224,11 +236,41 @@ the plugin, using only generic primitives.
   defaults to `[30, 60, 120]`; a day's `value` maps to one of four bands and
   `future` dims a cell. In month layout, cells without a `date` fill the grid in
   order. Omitting `layout` keeps the historical strip exactly as before.
+- `badges` renders a badge/gallery block. `groups` is a list of
+  `{ title, badges: [...] }`; each badge has `id`, `title`, `desc`, `image`,
+  `icon`, `unlocked`, `unlockedAt` and `progress: { value, total, label }`.
+  Every field is optional: unlocked tiles show the image in colour with the
+  `unlockedAt` caption; locked tiles reuse the same image with a grayscale +
+  opacity treatment and show `progress.label` as the caption. The block header
+  uses `title` when present, otherwise a host l10n default. `image` is a path
+  relative to the plugin archive's `assets/` folder and is resolved by the host
+  (see "Plugin image assets" below); a missing or malformed image falls back to
+  a circular `icon` tile. The host attaches no meaning to ids or titles — all
+  labels and state are plugin-supplied.
 - `actions` are buttons. Each either carries an inline `openForm` or invokes
   `handler` with `payload`; a handler result may itself contain an `openForm`
   block (next section).
 - All text is supplied by the plugin (already localized by the plugin's own
-  logic). The host hard-codes no user-facing card label.
+  logic). The only host-authored card label is the optional `badges` header
+  fallback, which a plugin always overrides by setting `badges.title`.
+
+### Plugin image assets
+
+A plugin archive may bundle binary resources under `assets/`. On install the
+host extracts every non-text `assets/` entry into a dedicated SharedPreferences
+key (`todo_plugin_asset_<pluginId>_<path with '/' -> '_'>`) and leaves a `@asset`
+marker in the plugin's `files` map. Bytes never enter the JS heap or the plugin
+record JSON — plugins still cannot touch the filesystem. On reinstall the old
+assets are cleared first; on uninstall they are removed with the plugin.
+
+The host resolves an asset with `PluginManager.resolveAssetBytes(pluginId, path)`
+where `path` is relative to `assets/` (e.g. `badges/s7.png`). Paths are
+slash-separated segments matching `[A-Za-z0-9._-]+`: empty segments, `.`/`..`,
+leading `/` and backslashes are rejected. A missing, malformed or corrupt asset
+returns null so callers degrade to an icon instead of crashing. Each asset is
+capped at 2 MiB. This is a generic mechanism (any binary resource, not just
+badges) and is used by widget code only; it is not exposed through
+`require('todo')`.
 
 ### openForm — any handler can be a form entry point
 
@@ -384,7 +426,7 @@ synchronous and crash-safe: a plugin never calls Dart directly. It reads a
 snapshot and records **intents** that the host validates and applies after the
 handler returns. A throwing or malformed plugin cannot corrupt host state.
 
-## Host API — `require('todo')` (v3.10)
+## Host API — `require('todo')` (v3.11)
 
 `require('todo')` always returns the bridge object (in a plain script it is an
 empty stub; the host injects the real bridge before every handler call).
@@ -418,11 +460,11 @@ returns; each returns `{ op, ok: true }`.
 | `capabilities` | `get`, `has` (API 3.5; what works on this platform) |
 | `notify` | `show`, `clear` (API 3.4; gated by the Notifications switch in API 3.5) |
 
-The top-level `version` string is the host API version (`3.10.0`), on its own
-semantic-version track independent of the app version. 3.10 adds optional
-payload fields (card calendar month layout, timeline today-focus header and
-per-span `deletable`); the `require('todo')` namespace surface itself is
-unchanged and no method, option or field changed.
+The top-level `version` string is the host API version (`3.11.0`), on its own
+semantic-version track independent of the app version. 3.11 adds a generic card
+`badges` block and host-resolved plugin image assets, both host-side only. The
+`require('todo')` namespace surface itself is unchanged and no method, option or
+field changed.
 
 ### Tasks & lists (namespace `tasks` / `lists`)
 
