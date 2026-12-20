@@ -5,6 +5,32 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.25.0] - 2026-12-20
+
+### Added (Bridge API 3.11.0, non-breaking)
+
+- **Bridge API 3.11.0.** No `require('todo')` method, option or field changed —
+  the namespace surface is identical. Both additions are host-side capabilities;
+  absent fields keep the prior rendering byte-for-byte.
+
+- **Generic card `badges` block.** A card payload may carry a `badges` block:
+  an optional header (host l10n default, overridable via `title`), an
+  `unlockedCount`, and `groups` of badge tiles. Each badge has `id`, `title`,
+  `desc`, `image`, `icon`, `unlocked`, `unlockedAt` and
+  `progress: { value, total, label }`, all optional. Unlocked tiles show the
+  image with the `unlockedAt` caption; locked tiles reuse the same image with a
+  grayscale + opacity treatment and the `progress.label` caption. The host
+  attaches no meaning to ids or titles — every label and state is plugin-owned.
+- **Generic plugin image assets.** A plugin archive may bundle binary resources
+  under `assets/`. The host extracts them into dedicated, per-plugin
+  SharedPreferences entries (base64) and resolves them for widgets via
+  `PluginManager.resolveAssetBytes(pluginId, path)`; bytes never enter the JS
+  heap or the plugin record. Assets are cleared on reinstall and uninstall.
+  Paths are strictly validated (slash-separated `[A-Za-z0-9._-]+` segments, no
+  traversal or absolute paths) and each asset is capped at 2 MiB. Missing or
+  corrupt assets degrade to a circular icon. This is a generic mechanism used
+  by widget code only — it is not exposed through `require('todo')`.
+
 ## [0.24.0] - 2026-12-19
 
 ### Added (Bridge API 3.10.0, non-breaking)

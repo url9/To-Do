@@ -42,7 +42,9 @@
  * cell emphasis) reusing the openForm action seam. API 3.10 still changes no JS
  * surface: the generic card calendar gains a month layout and the timeline
  * section gains a today-focus header and per-span deletable flags — all payload
- * fields, all optional. No require('todo') method, option or field changed.
+ * fields, all optional. API 3.11 changes no JS surface either: a generic card
+ * `badges` block and host-resolved plugin image assets are added, both host-side
+ * only. No require('todo') method, option or field changed.
  */
 (function (global) {
   if (typeof global.__TODO_INTENTS__ === 'undefined') global.__TODO_INTENTS__ = [];
@@ -137,7 +139,9 @@
     // 3.9 adds a generic data-grid section payload (no JS surface change);
     // 3.10 adds card calendar month layout + timeline today-focus/deletable —
     // all optional payload fields, still no JS surface change.
-    version: '3.10.0',
+    // 3.11 adds a generic card badges block + host-resolved plugin image assets
+    // — host-side only, still no JS surface change.
+    version: '3.11.0',
 
     // ---- Tasks ------------------------------------------------------------
     tasks: {

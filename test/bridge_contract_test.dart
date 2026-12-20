@@ -18,7 +18,7 @@ void main() {
   final intents = (protocol['intents'] as Map).cast<String, String>();
   final namespaces = (protocol['namespaces'] as Map).cast<String, List<dynamic>>();
 
-  group('bridge protocol contract (3.10)', () {
+  group('bridge protocol contract (3.11)', () {
     test('protocol.json declares a semantic API version on the v3 line', () {
       expect(version, matches(RegExp(r'^\d+\.\d+\.\d+$')));
       expect(version.split('.').first, '3', reason: 'bridge must be on the v3 API line');
